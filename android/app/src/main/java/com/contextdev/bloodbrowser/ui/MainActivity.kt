@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private val prefs by lazy { app.prefs }
     private val db by lazy { app.db }
     private val extensionStore by lazy { ExtensionStore(this) }
+    @Volatile private var cachedExtBlockedHosts: Set<String> = emptySet()
 
     private val tabs = mutableListOf<BrowserTab>()
     private val closedTabs = ArrayDeque<BrowserTab>()
@@ -124,6 +125,7 @@ class MainActivity : AppCompatActivity() {
             val ext = ExtensionEngine.parseImport(raw, name)
             if (ext != null) {
                 extensionStore.install(ext)
+                refreshExtensionBlockCache()
                 Toast.makeText(this, "Installed extension: ${ext.name}", Toast.LENGTH_LONG).show()
                 openExtensionsSheet()
             } else {
@@ -192,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         setupBloodViewport()
         setupControls()
         setupBackHandler()
+        refreshExtensionBlockCache()
         restoreOrCreateInitialTab()
         prewarmActiveBloodWorker()
         handleIncomingIntent(intent)
@@ -437,6 +440,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSiteSecurity.setOnClickListener { showSiteSecurityDialog() }
         binding.addShortcutBtn.setOnClickListener { showAddShortcutDialog() }
         binding.btnOmniboxPlus.setOnClickListener { showPlusQuickMenu() }
+        binding.creditFooter.setOnClickListener { loadInActiveTab("https://github.com/nandandas2407-web") }
 
         // Tablet-only controls (nullable on phone layout)
         binding.btnBack?.setOnClickListener { goBackActiveTab() }
@@ -446,8 +450,18 @@ class MainActivity : AppCompatActivity() {
         binding.btnTabletReader?.setOnClickListener { openReaderMode() }
         binding.btnCloseSidePanel?.setOnClickListener { binding.tabletSidePanel?.visibility = View.GONE }
 
+        binding.webViewRefresh.setColorSchemeResources(R.color.blood_red)
+        binding.webViewRefresh.setProgressBackgroundColorSchemeResource(R.color.surface_card)
+        binding.webViewRefresh.setDistanceToTriggerSync(BrowserUiKit.dp(this, 140))
+        binding.webViewRefresh.setOnChildScrollUpCallback { _, _ ->
+            val wv = webViews[activeTabId]
+            wv != null && (wv.scrollY > 0 || wv.canScrollVertically(-1))
+        }
         binding.webViewRefresh.setOnRefreshListener {
-            webViews[activeTabId]?.reload()
+            val wv = webViews[activeTabId]
+            if (wv != null && wv.scrollY <= 0) {
+                wv.reload()
+            }
             binding.webViewRefresh.postDelayed({ binding.webViewRefresh.isRefreshing = false }, 700)
         }
 
@@ -731,10 +745,11 @@ class MainActivity : AppCompatActivity() {
                         val reqUrl = request.url.toString()
                         val reqHost = AdBlocker.extractHost(reqUrl)
                         val pageHost = AdBlocker.extractHost(tab.url)
-                        val extBlocked = reqHost != null &&
-                            ExtensionEngine.extraBlockedHosts(extensionStore.list()).any {
-                                reqHost == it || reqHost.endsWith(".$it")
-                            }
+                        val extHosts = cachedExtBlockedHosts
+                        val extBlocked = reqHost != null && extHosts.isNotEmpty() && (
+                            extHosts.contains(reqHost) ||
+                                extHosts.any { reqHost.endsWith(".$it") }
+                        )
                         val blocked = extBlocked || AdBlocker.shouldBlockUrl(reqUrl, pageHost, prefs.adBlockEnabled, prefs.allowlistedHosts)
                         recordNetworkLog(tab.id, "${if (blocked) "[BLOCKED]" else "[REQ]"} ${request.method} ${reqUrl.take(120)}")
                         if (blocked) {
@@ -1220,7 +1235,12 @@ class MainActivity : AppCompatActivity() {
         if (!binding.omniboxInput.hasFocus()) {
             binding.omniboxInput.setText(if (tab.isNewTab) "" else tab.url)
         }
-        binding.engineBadge.text = if (tab.engine == EngineMode.BLOOD) "BLOOD" else "WV"
+        binding.engineBadge.text = if (tab.engine == EngineMode.BLOOD) {
+            val ms = bloodSessions[tab.id]?.lastLoadMs ?: 0L
+            if (isTabletLayout && !tab.isNewTab && ms > 0L) "BLOOD · ${ms}ms" else "BLOOD"
+        } else {
+            "WV"
+        }
         binding.btnSiteSecurity.setColorFilter(
             when {
                 tab.url.startsWith("https://") -> ContextCompat.getColor(this, R.color.secure_green)
@@ -1576,6 +1596,10 @@ class MainActivity : AppCompatActivity() {
         dlg.show()
     }
 
+    private fun refreshExtensionBlockCache() {
+        cachedExtBlockedHosts = ExtensionEngine.extraBlockedHosts(extensionStore.list()).toHashSet()
+    }
+
     private fun openExtensionsSheet() {
         ExtensionsSheet.show(
             context = this,
@@ -1584,6 +1608,7 @@ class MainActivity : AppCompatActivity() {
                 extensionFilePicker.launch(arrayOf("application/json", "text/*", "application/javascript", "*/*"))
             },
             onExtensionsChanged = {
+                refreshExtensionBlockCache()
                 val tab = currentTab()
                 if (!tab.isNewTab) reloadActiveTab()
             }

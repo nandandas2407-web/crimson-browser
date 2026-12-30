@@ -76,11 +76,26 @@ class BloodViewportView @JvmOverloads constructor(
     private val drawMatrix = Matrix()
     private val scroller = OverScroller(context)
     private var pendingPullOffset = 0f
+    private var gestureStartedAtTop = false
+    private val pullThresholdPx: Float get() = 140f * resources.displayMetrics.density
+
+    private val pullBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.surface_card)
+        setShadowLayer(12f, 0f, 4f, Color.argb(90, 0, 0, 0))
+    }
+    private val pullRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.blood_red)
+        style = Paint.Style.STROKE
+        strokeWidth = 3f * resources.displayMetrics.density
+        strokeCap = Paint.Cap.ROUND
+    }
 
     private val scaleDetector = ScaleGestureDetector(
         context,
         object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
+                gestureStartedAtTop = false
+                pendingPullOffset = 0f
                 zoomFactor = (zoomFactor * detector.scaleFactor).coerceIn(0.6f, 3.5f)
                 clampScroll()
                 invalidate()
@@ -94,6 +109,9 @@ class BloodViewportView @JvmOverloads constructor(
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
                 if (!scroller.isFinished) scroller.abortAnimation()
+                // Only allow pull-to-refresh when a fresh gesture BEGINS at the very top of the page.
+                gestureStartedAtTop = scrollYCss <= 0.5f
+                pendingPullOffset = 0f
                 return true
             }
 
@@ -124,10 +142,17 @@ class BloodViewportView @JvmOverloads constructor(
                 distanceY: Float
             ): Boolean {
                 val eff = effectivePxPerCss()
-                if (scrollYCss <= 0.5f && distanceY < 0f) {
-                    pendingPullOffset += -distanceY
-                } else {
+                if (distanceY > 0.5f || scrollYCss > 0.5f) {
+                    // User scrolled downward or away from top: never trigger refresh in this gesture.
+                    gestureStartedAtTop = false
                     pendingPullOffset = 0f
+                } else if (
+                    gestureStartedAtTop &&
+                    scrollYCss <= 0.5f &&
+                    distanceY < 0f &&
+                    kotlin.math.abs(distanceY) > kotlin.math.abs(distanceX) * 1.4f
+                ) {
+                    pendingPullOffset = (pendingPullOffset + -distanceY).coerceAtMost(pullThresholdPx * 1.35f)
                 }
                 scrollXCss += distanceX / eff
                 scrollYCss += distanceY / eff
@@ -142,6 +167,9 @@ class BloodViewportView @JvmOverloads constructor(
                 velocityX: Float,
                 velocityY: Float
             ): Boolean {
+                // Cancel pull-to-refresh on fast fling gestures.
+                pendingPullOffset = 0f
+                gestureStartedAtTop = false
                 val eff = effectivePxPerCss()
                 val maxXPx = (maxScrollXCss() * eff).toInt()
                 val maxYPx = (maxScrollYCss() * eff).toInt()
@@ -239,13 +267,24 @@ class BloodViewportView @JvmOverloads constructor(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         val handled = gestureDetector.onTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            if (pendingPullOffset > 120f * resources.displayMetrics.density) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_UP -> {
+                if (gestureStartedAtTop && pendingPullOffset >= pullThresholdPx && scrollYCss <= 0.5f) {
+                    pendingPullOffset = 0f
+                    gestureStartedAtTop = false
+                    invalidate()
+                    onPullToRefresh?.invoke()
+                } else {
+                    pendingPullOffset = 0f
+                    gestureStartedAtTop = false
+                    invalidate()
+                    onScrollEnd?.invoke(scrollXCss, scrollYCss)
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
                 pendingPullOffset = 0f
-                onPullToRefresh?.invoke()
-            } else {
-                pendingPullOffset = 0f
-                onScrollEnd?.invoke(scrollXCss, scrollYCss)
+                gestureStartedAtTop = false
+                invalidate()
             }
         }
         return handled || super.onTouchEvent(event)
@@ -296,6 +335,26 @@ class BloodViewportView @JvmOverloads constructor(
             canvas.translate(padPx.toFloat(), ((height - layout.height) / 2f).coerceAtLeast(padPx.toFloat()))
             layout.draw(canvas)
             canvas.restore()
+        }
+
+        // Pull-to-refresh visual indicator pill (only visible during intentional top pull)
+        if (gestureStartedAtTop && pendingPullOffset > 12f * resources.displayMetrics.density) {
+            val d = resources.displayMetrics.density
+            val progress = (pendingPullOffset / pullThresholdPx).coerceIn(0f, 1f)
+            val cx = width / 2f
+            val cy = (20f * d + pendingPullOffset * 0.42f).coerceAtMost(84f * d)
+            val radius = 19f * d
+            canvas.drawCircle(cx, cy, radius, pullBgPaint)
+            val arcR = 10f * d
+            pullRingPaint.color = if (progress >= 1f) {
+                ContextCompat.getColor(context, R.color.blood_red)
+            } else {
+                ContextCompat.getColor(context, R.color.text_secondary)
+            }
+            canvas.drawArc(
+                cx - arcR, cy - arcR, cx + arcR, cy + arcR,
+                -90f, progress * 310f, false, pullRingPaint
+            )
         }
 
         // Scrollbar indicator

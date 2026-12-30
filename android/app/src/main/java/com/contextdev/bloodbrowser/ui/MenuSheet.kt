@@ -320,8 +320,8 @@ object MenuSheet {
         }
         body.addView(grid)
         body.addView(TextView(context).apply {
-            text = "Active engine: ${tab.engine.label} · Blocked on tab: ${tab.blockedCount}" +
-                (if (tab.isPrivate) " · Private" else "")
+            text = "Engine: ${tab.engine.label} · Blocked: ${tab.blockedCount}" +
+                (if (tab.isPrivate) " · Private" else "") + " · by nandandas2407-web"
             textSize = 11f
             gravity = Gravity.CENTER
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))

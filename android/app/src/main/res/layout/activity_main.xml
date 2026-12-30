@@ -306,6 +306,23 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp"
                     android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/creditFooter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="24dp"
+                    android:layout_marginBottom="12dp"
+                    android:background="@drawable/bg_engine_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:paddingVertical="6dp"
+                    android:text="Crafted by nandandas2407-web · GitHub"
+                    android:textColor="@color/blood_red"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
             </LinearLayout>
         </ScrollView>
 

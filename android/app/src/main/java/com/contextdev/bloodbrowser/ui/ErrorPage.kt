@@ -479,7 +479,7 @@ object ErrorPageView {
         }
 
         card.addView(TextView(context).apply {
-            text = "Crimson Browser · Default error page"
+            text = "Crimson Browser · Default error page · github.com/nandandas2407-web"
             textSize = 11f
             setTextColor(secondaryText)
             alpha = 0.7f

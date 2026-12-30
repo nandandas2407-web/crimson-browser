@@ -331,12 +331,34 @@ object SettingsSheet {
             setPadding(BrowserUiKit.dp(context, 14), BrowserUiKit.dp(context, 14), BrowserUiKit.dp(context, 14), BrowserUiKit.dp(context, 14))
         }
         aboutRow.addView(iconBadge(R.drawable.ic_info, "#FF4D6A"))
-        aboutRow.addView(TextView(context).apply {
-            text = "Crimson Browser v1.1.0\nBuilt for Android Phone & Tablet (API 28+)\nNative engine: ${NativeBlood.version()}\nNative ready: ${NativeBlood.loaded}\n\nSafety note: The bundled Blood engine is pre-alpha and unaudited. For sensitive banking or login sessions, switch that tab to the hardened WebView engine pill."
+        val aboutCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        aboutCol.addView(TextView(context).apply {
+            text = "Crimson Browser v1.1.0\nCreated by nandandas2407-web\nGitHub: github.com/nandandas2407-web\n\nBuilt for Android Phone & Tablet (API 28+)\nNative engine: ${NativeBlood.version()}\nNative ready: ${NativeBlood.loaded}\n\nSafety note: The bundled Blood engine is pre-alpha and unaudited. For sensitive banking or login sessions, switch that tab to the hardened WebView engine pill."
             textSize = 12f
             setLineSpacing(0f, 1.3f)
             setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
         })
+        aboutCol.addView(BrowserUiKit.actionChip(context, "Open GitHub (@nandandas2407-web)") {
+            dlg.dismiss()
+            try {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/nandandas2407-web")
+                    )
+                )
+            } catch (_: Exception) {
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                BrowserUiKit.dp(context, 40)
+            ).apply { topMargin = BrowserUiKit.dp(context, 10) }
+        })
+        aboutRow.addView(aboutCol)
         list.addView(aboutRow)
 
         scroll.addView(list)

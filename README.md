@@ -191,7 +191,7 @@ ANDROID_HOME=/opt/android-sdk gradle testDebugUnitTest assembleDebug
 
 ---
 
-## License & Attribution
+## Credits, License & Attribution
 
-- **Crimson Browser** Android app, tablet UI, security hardening, CI workflow, and branding are released under the [MIT License](LICENSE).
+- **Created & maintained by [@nandandas2407-web](https://github.com/nandandas2407-web)** — Crimson Browser Android app, elevated Material 3 phone & tablet UI, Extension System + AI Agent Guide, DevTools/Inspect Element, security hardening, CI workflow, and branding (released under the [MIT License](LICENSE)).
 - Powered by the **[Blood Browser](https://github.com/context-dot-dev/blood-browser)** engine by Context.dev (MIT) and the **[Blood Language](https://github.com/anomalyco/blood)** (MIT). Third-party notices and font licenses are preserved in [THIRD-PARTY.md](THIRD-PARTY.md) and [UNICODE-LICENSE.txt](UNICODE-LICENSE.txt).
