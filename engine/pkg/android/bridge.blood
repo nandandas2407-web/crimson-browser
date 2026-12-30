@@ -1,0 +1,490 @@
+/// Native worker process bridging the real Blood Browser engine to Android over stdin/stdout.
+///
+/// Protocol (all integers big-endian):
+///   Host -> Worker: u32 length, then `length` bytes of UTF-8 JSON `Command`
+///   Worker -> Host: u8 kind, u32 length, then `length` bytes of payload
+///     kind 0: UTF-8 JSON `PageMeta` reply (terminates the response for the command)
+///     kind 1: raw PDF bytes (sent immediately before the kind-0 reply for `pdf`)
+///     kind 2: raw premultiplied RGBA8 bitmap: u32 w, u32 h, w*h*4 bytes (before kind-0 for `render`)
+namespace android
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() > 0 && args[0] == "--version" {
+            let _ = try std.sys.Stdio.write_out("blood-browser-android/0.1.0 (blood 0.0.21)\n")
+            return 0
+        }
+        let cfg_text = if args.len() > 0 { args[0].clone() } else { "{}" }
+        let cfg = std.json.decode<SessionConfig>(cfg_text) catch {
+            std.json.Bad { .. } => SessionConfig {}
+        }
+        let net_cfg = net.host_paths(to_net_config(cfg))
+        let opts = to_page_options(cfg)
+        let ua = cfg.user_agent.clone()
+        let phone = cfg.phone
+        let cmds: std.sync.Channel<net.Cmd> = std.sync.Channel.unbounded()
+        let evs: std.sync.Channel<net.Event> = std.sync.Channel.unbounded()
+        let evs_in = evs.sink()
+        let boot: std.sync.Channel<net.Boot> = std.sync.Channel.unbounded()
+        let tx = cmds.sink()
+        scope {
+            let t = fork { net.run(net_cfg, cmds, evs_in, boot) }
+            let b = match move (try boot.recv()) { .Ok(b) => b, .Err(_) => net.Boot.disabled(0.0, [0u8; 32]) }
+            let wake: Option<std.sys.Waker> = match b.waker { .Some(w) => .Some(w.share()), .None => .None }
+            let cache = web.WorkerFonts.new(false)
+            let page = web.Page.open(net.Handle.make(move tx, move evs, move b), move opts)
+            page.host.tools.mobile = phone
+            if !ua.is_empty() { page.host.tools.agent = ua }
+            page.host.borrow_fonts(mut cache)
+            run_loop(mut page)
+            page.host.return_fonts(mut cache)
+            web.Page.close(move page)
+            std.sync.Channel.close(cmds)
+            if move wake is .Some(w) { w.wake(); w.release() }
+            std.tasks.Task.join_ok(move t)
+        }
+        evs_in.release()
+        cmds.release()
+        std.sync.Channel.close_drain(move boot, { move b => b.release() })
+        0
+    }
+}
+
+priv fn read_exact(mut rx: std.bytes.Bytes, count: u64) -> Option<Vec<u8>> needs { std.sys.Stdio } {
+    while rx.len() < count {
+        let tmp = std.bytes.Bytes.with_capacity(4096)
+        let n = (try std.sys.Stdio.read_in(mut tmp)).ok() ?? return .None
+        if n == 0 { return .None }
+        rx.push_bytes(tmp.view_of())
+    }
+    let slice: [u8] = rx.view_of()
+    let out: Vec<u8> = slice[..count].to_vec()
+    rx.consume(count)
+    .Some(move out)
+}
+
+priv fn write_all(data: [u8]) -> bool needs { std.sys.Stdio } {
+    let at: u64 = 0
+    while at < data.len() {
+        let ok = try std.sys.Stdio.write_out(data[at..])
+        if ok is .Err(_) { return false }
+        return true
+    }
+    true
+}
+
+priv fn write_frame(kind: u8, body: [u8]) -> bool needs { std.sys.Stdio } {
+    let hdr = std.bytes.Bytes.with_capacity(5)
+    hdr.push_byte(kind)
+    hdr.push_u32_be(body.len().to_u32())
+    if !write_all(hdr.view_of()) { return false }
+    if body.is_empty() { return true }
+    write_all(body)
+}
+
+priv fn write_pixels_frame(w: u32, h: u32, px: [u8]) -> bool needs { std.sys.Stdio } {
+    let total = 8 + px.len()
+    let hdr = std.bytes.Bytes.with_capacity(13)
+    hdr.push_byte(2u8)
+    hdr.push_u32_be(total.to_u32())
+    hdr.push_u32_be(w)
+    hdr.push_u32_be(h)
+    if !write_all(hdr.view_of()) { return false }
+    write_all(px)
+}
+
+priv fn run_loop(mut page: web.Page) needs { std.sys.Stdio } {
+    let rx = std.bytes.Bytes.new()
+    loop {
+        let .Some(len_bytes) = read_exact(mut rx, 4) else { break }
+        let msg_len = ((len_bytes[0].to_u64() << 24)
+            | (len_bytes[1].to_u64() << 16)
+            | (len_bytes[2].to_u64() << 8)
+            | len_bytes[3].to_u64())
+        if msg_len == 0 || msg_len > 16_777_216 { break }
+        let .Some(payload) = read_exact(mut rx, msg_len) else { break }
+        let raw = std.text.from_utf8_lossy(payload)
+        let cmd = std.json.decode<Command>(raw) catch {
+            std.json.Bad { at, expected, .. } => {
+                if !write_frame(0u8, err_reply("bad_command", "invalid JSON at byte $at (expected $expected)")) { break }
+                continue
+            }
+        }
+        if cmd.cmd == "quit" {
+            let _ = write_frame(0u8, std.json.encode(PageMeta { ok: true }))
+            break
+        }
+        let reply = handle_command(mut page, cmd)
+        if !write_frame(0u8, reply) { break }
+    }
+}
+
+pub fn page_meta(page: web.Page, ok: bool, data: str = "", error: str = "", error_kind: str = "", render_w: u32 = 0, render_h: u32 = 0, match_count: u64 = 0) -> PageMeta {
+    let loaded = page.loaded()
+    let (hist, at) = page.host.page_history(page.top)
+    let hlen = hist.len()
+    let doc_w = std.f32.max(page.host.view.size.w, page.host.view.tree.page.w)
+    let doc_h = std.f32.max(page.host.view.size.h, page.host.view.tree.page.h)
+    let notes: Vec<str> = []
+    let max_notes = std.num.min(page.host.notes.len(), 20)
+    for i in 0..max_notes { notes.push(page.host.notes[i].clone()) }
+    PageMeta {
+        ok
+        url: loaded.url.clone()
+        title: page.title()
+        status: loaded.status
+        content_type: loaded.content_type.clone()
+        doc_w
+        doc_h
+        scroll_x: page.host.view.scroll.x
+        scroll_y: page.host.view.scroll.y
+        view_w: page.host.view.size.w
+        view_h: page.host.view.size.h
+        can_back: at > 0
+        can_forward: at + 1 < hlen
+        history_len: hlen
+        history_index: at
+        render_w
+        render_h
+        scripts: page.host.o.scripts
+        dark: page.host.o.dark
+        phone: page.host.tools.mobile
+        data: base.own(data)
+        error: base.own(error)
+        error_kind: base.own(error_kind)
+        notes: move notes
+        match_count
+    }
+}
+
+priv fn wait_mode(name: str) -> web.Wait {
+    match name {
+        "load" => .Load
+        "domready" => .DomReady
+        "networkidle" => .NetworkIdle
+        "networkidle2" => .NetworkIdle2
+        _ => .Settled
+    }
+}
+
+priv fn load_err_kind(k: web.LoadFail) -> str {
+    match k {
+        .Net(_) => "net"
+        .Unsupported => "unsupported"
+        .Timeout => "timeout"
+        .NoSuchElement => "no_such_element"
+        .BadSelector => "bad_selector"
+        .Script => "script"
+    }
+}
+
+priv fn set_viewport(mut page: web.Page, w: f32, h: f32, scale: f32, phone: bool, dark: bool) {
+    if w > 10.0 { page.host.o.width = w }
+    if h > 10.0 { page.host.o.height = h }
+    if scale > 0.1 && scale < 8.0 { page.host.o.scale = scale }
+    page.host.tools.mobile = phone
+    page.host.o.phone = phone
+    let dark_changed = page.host.o.dark != dark
+    page.host.o.dark = dark
+    let size = base.Size { w: page.host.o.width, h: page.host.o.height }
+    page.host.view.size = size
+    page.host.view.css.media = web.media_of(page.host.o, size)
+    page.host.view.phone_dirty = phone
+    if dark_changed || page.host.view.styled {
+        page.host.view.styled = false
+        page.host.view.layout_dirty = true
+    }
+}
+
+priv fn extract_opts(page: web.Page, main_only: bool) -> extract.Options {
+    extract.Options { base_url: page.loaded().url.clone(), main_only, links: true, images: true }
+}
+
+priv fn count_occurrences(haystack: str, needle: str) -> u64 {
+    if needle.is_empty() { return 0 }
+    let h = std.text.ascii_lower_str(haystack)
+    let n = std.text.ascii_lower_str(needle)
+    let count: u64 = 0
+    let pos: u64 = 0
+    while (try h.find_from(n, pos)).ok() is .Some(at) {
+        count += 1
+        pos = at + n.len()
+    }
+    count
+}
+
+priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.Stdio } {
+    match cmd.cmd {
+        "goto" => {
+            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 25_000 }
+            let loaded = page.goto_timed(cmd.url, timeout) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            let _ = loaded
+            page.wait(wait_mode(cmd.wait), timeout) catch {
+                web.LoadError { message, .. } => page.host.note(message)
+            }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "set_content" => {
+            let _ = page.set_content(cmd.html, if cmd.url.is_empty() { "about:blank" } else { cmd.url })
+            page.wait(.DomReady, 5000) catch { web.LoadError { message, .. } => page.host.note(message) }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "reload" => {
+            let url = page.loaded().url.clone()
+            if url.is_empty() || url == "about:blank" {
+                return std.json.encode(page_meta(page, true))
+            }
+            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 25_000 }
+            let _ = page.goto_timed(url, timeout) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            page.wait(wait_mode(cmd.wait), timeout) catch {
+                web.LoadError { message, .. } => page.host.note(message)
+            }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "back" => {
+            page.host.travel(page.top, -1)
+            page.make_journeys()
+            page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "forward" => {
+            page.host.travel(page.top, 1)
+            page.make_journeys()
+            page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "stop" => {
+            page.host.view.phase = .Failed
+            std.json.encode(page_meta(page, true))
+        }
+        "resize" => {
+            set_viewport(mut page, cmd.width, cmd.height, cmd.scale, cmd.phone, cmd.dark)
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "set_dark" => {
+            set_viewport(mut page, page.host.o.width, page.host.o.height, page.host.o.scale, page.host.tools.mobile, cmd.dark)
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "set_scripts" => {
+            page.host.o.scripts = cmd.enabled
+            std.json.encode(page_meta(page, true))
+        }
+        "set_headers" => {
+            page.host.io.send(.SetHeaders(cmd.headers.clone()))
+            std.json.encode(page_meta(page, true))
+        }
+        "clear_cookies" => {
+            page.host.io.send(.ClearCookies)
+            std.json.encode(page_meta(page, true))
+        }
+        "clear_http" => {
+            page.host.io.send(.ClearHttp)
+            std.json.encode(page_meta(page, true))
+        }
+        "render" => {
+            page.host.view.scroll.x = std.f32.max(0.0, cmd.scroll_x)
+            page.host.view.scroll.y = std.f32.max(0.0, cmd.scroll_y)
+            let shot = web.ShotOptions { full_page: cmd.full_page, transparent: cmd.transparent }
+            let bmp = page.screenshot(shot) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            let _ = write_pixels_frame(bmp.w, bmp.h, bmp.px)
+            std.json.encode(page_meta(page, true, "", "", "", bmp.w, bmp.h))
+        }
+        "tap" => {
+            page.click_at(cmd.x, cmd.y) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            let _ = page.pump(web.deadline_in(300))
+            if !(page.host.view.phase is .Complete | .Failed) {
+                page.wait(.Settled, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+            }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "double_tap" => {
+            page.double_click_at(cmd.x, cmd.y) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "scroll" => {
+            page.scroll(cmd.dx, cmd.dy) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            std.json.encode(page_meta(page, true))
+        }
+        "type" => {
+            if cmd.x >= 0.0 && cmd.y >= 0.0 {
+                page.type_at(cmd.x, cmd.y, cmd.text) catch {
+                    web.LoadError { kind, message } => {
+                        return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                    }
+                }
+            }
+            std.json.encode(page_meta(page, true))
+        }
+        "press" => {
+            page.press(cmd.key) catch {
+                web.LoadError { kind, message } => {
+                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+                }
+            }
+            let _ = page.pump(web.deadline_in(300))
+            if !(page.host.view.phase is .Complete | .Failed) {
+                page.wait(.Settled, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+            }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "eval" => {
+            let result = page.evaluate(cmd.js) catch {
+                web.ScriptError { message } => {
+                    return std.json.encode(page_meta(page, false, "", message, "script"))
+                }
+            }
+            std.json.encode(page_meta(page, true, result))
+        }
+        "html" => std.json.encode(page_meta(page, true, page.html()))
+        "markdown" => {
+            page.host.ensure_style()
+            let out = extract.markdown(page.host.doc, .Some(page.host.view.styles), extract_opts(page, cmd.main_only))
+            std.json.encode(page_meta(page, true, out))
+        }
+        "text" => {
+            page.host.ensure_style()
+            let out = extract.text(page.host.doc, .Some(page.host.view.styles), extract_opts(page, cmd.main_only))
+            std.json.encode(page_meta(page, true, out))
+        }
+        "links" => {
+            page.host.ensure_style()
+            let items = extract.links(page.host.doc, .Some(page.host.view.styles), extract_opts(page, false))
+            std.json.encode(page_meta(page, true, std.json.encode(items)))
+        }
+        "metadata" => std.json.encode(page_meta(page, true, extract.metadata(page.host.doc)))
+        "tables" => {
+            page.host.ensure_style()
+            std.json.encode(page_meta(page, true, extract.tables(page.host.doc, .Some(page.host.view.styles), .Json)))
+        }
+        "extract" => {
+            page.host.ensure_style()
+            std.json.encode(page_meta(page, true, extract.select_styled(page.host.doc, .Some(page.host.view.styles), cmd.spec)))
+        }
+        "find_text" => {
+            page.host.ensure_style()
+            let body = extract.text(page.host.doc, .Some(page.host.view.styles), extract_opts(page, false))
+            std.json.encode(page_meta(page, true, "", "", "", 0, 0, count_occurrences(body, cmd.query)))
+        }
+        "pdf" => {
+            page.host.ensure_style()
+            let sheets = web.sheets_in_order(page.host)
+            let paper_name = if cmd.paper.is_empty() { "a4" } else { cmd.paper }
+            let .Some(setup) = print.page_setup(paper_name, "default", false, 1.0, sheets) else {
+                return err_reply("pdf", "invalid paper setup")
+            }
+            let paper = setup.0
+            let full = page.host.view.tree.page
+            page.host.layout_for("output")
+            page.host.prepare_pictures(base.Rect { x: 0.0, y: 0.0, w: std.f32.max(full.w, page.host.view.size.w), h: std.f32.max(full.h, page.host.view.size.h) })
+            let opts = print.Options { paper, outline: true, tagged: false, boxes: move setup.1, title: page.title(), ranges: "", header_footer: false, background: true, until: web.deadline_in(30_000) }
+            let bytes = print.pdf(mut page.host.view.tree, page.host.doc, mut page.host.view.styles, mut page.host.db, page.host.pictures, opts) catch {
+                print.Error { message } => return err_reply("pdf", message)
+            }
+            let _ = write_frame(1u8, bytes)
+            std.json.encode(page_meta(page, true, "${bytes.len()}"))
+        }
+        "info" => std.json.encode(page_meta(page, true))
+        other => err_reply("unknown_cmd", "unknown command: $other")
+    }
+}
+
+/// Offline helper for unit testing command execution without spawning a pipe.
+pub fn run_offline(cfg: SessionConfig, cmds_in: Vec<Command>) -> Vec<PageMeta> needs { std.sys.Host, std.tasks.Tasks } {
+    let net_cfg = net.host_paths(to_net_config(cfg))
+    let opts = to_page_options(cfg)
+    let phone = cfg.phone
+    let cmds: std.sync.Channel<net.Cmd> = std.sync.Channel.unbounded()
+    let evs: std.sync.Channel<net.Event> = std.sync.Channel.unbounded()
+    let evs_in = evs.sink()
+    let boot: std.sync.Channel<net.Boot> = std.sync.Channel.unbounded()
+    let tx = cmds.sink()
+    let out = scope {
+        let t = fork { net.run(net_cfg, cmds, evs_in, boot) }
+        let b = match move (try boot.recv()) { .Ok(b) => b, .Err(_) => net.Boot.disabled(0.0, [0u8; 32]) }
+        let wake: Option<std.sys.Waker> = match b.waker { .Some(w) => .Some(w.share()), .None => .None }
+        let results: Vec<PageMeta> = []
+        let cache = web.WorkerFonts.new(false)
+        let page = web.Page.open(net.Handle.make(move tx, move evs, move b), move opts)
+        page.host.tools.mobile = phone
+        page.host.borrow_fonts(mut cache)
+        for cmd in cmds_in {
+            let reply = handle_command_offline(mut page, cmd)
+            let meta = std.json.decode<PageMeta>(reply) catch { std.json.Bad { .. } => PageMeta { ok: false, error: "decode failed" } }
+            results.push(move meta)
+        }
+        page.host.return_fonts(mut cache)
+        web.Page.close(move page)
+        std.sync.Channel.close(cmds)
+        if move wake is .Some(w) { w.wake(); w.release() }
+        std.tasks.Task.join_ok(move t)
+        move results
+    }
+    evs_in.release()
+    cmds.release()
+    std.sync.Channel.close_drain(move boot, { move b => b.release() })
+    out
+}
+
+priv fn handle_command_offline(mut page: web.Page, cmd: Command) -> str {
+    match cmd.cmd {
+        "set_content" => {
+            let _ = page.set_content(cmd.html, if cmd.url.is_empty() { "about:blank" } else { cmd.url })
+            page.wait(.DomReady, 5000) catch { web.LoadError { .. } => {} }
+            page.host.layout_for("output")
+            std.json.encode(page_meta(page, true))
+        }
+        "eval" => {
+            let r = page.evaluate(cmd.js) catch { web.ScriptError { message } => return err_reply("script", message) }
+            std.json.encode(page_meta(page, true, r))
+        }
+        "markdown" => {
+            page.host.ensure_style()
+            std.json.encode(page_meta(page, true, extract.markdown(page.host.doc, .Some(page.host.view.styles), extract_opts(page, cmd.main_only))))
+        }
+        "text" => {
+            page.host.ensure_style()
+            std.json.encode(page_meta(page, true, extract.text(page.host.doc, .Some(page.host.view.styles), extract_opts(page, cmd.main_only))))
+        }
+        "find_text" => {
+            page.host.ensure_style()
+            let body = extract.text(page.host.doc, .Some(page.host.view.styles), extract_opts(page, false))
+            std.json.encode(page_meta(page, true, "", "", "", 0, 0, count_occurrences(body, cmd.query)))
+        }
+        _ => std.json.encode(page_meta(page, true))
+    }
+}

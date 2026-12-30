@@ -1,0 +1,158 @@
+/// JSON command and reply types for the Android mobile browser bridge.
+namespace android
+
+@derive(std.Json)
+pub struct SessionConfig {
+    pub width: f32 = 390.0
+    pub height: f32 = 760.0
+    pub scale: f32 = 2.0
+    pub phone: bool = true
+    pub dark: bool = false
+    pub scripts: bool = true
+    pub visuals: bool = true
+    pub less_data: bool = false
+    pub user_agent: str = ""
+    pub accept_language: str = "en-US,en;q=0.9"
+    pub cache_dir: str = ""
+    pub profile_dir: str = ""
+    pub font_dirs: Vec<str> = []
+    pub ca_files: Vec<str> = []
+    pub proxy_url: str = ""
+    pub insecure: bool = false
+    pub block_hosts: Vec<str> = []
+    pub dnt: bool = false
+}
+
+@derive(std.Json)
+pub struct Command {
+    pub cmd: str
+    pub url: str = ""
+    pub html: str = ""
+    pub wait: str = "settled"
+    pub timeout_ms: u64 = 25000
+    pub scroll_x: f32 = 0.0
+    pub scroll_y: f32 = 0.0
+    pub full_page: bool = false
+    pub transparent: bool = false
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+    pub text: str = ""
+    pub key: str = ""
+    pub js: str = ""
+    pub spec: str = ""
+    pub query: str = ""
+    pub paper: str = "a4"
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+    pub scale: f32 = 0.0
+    pub phone: bool = true
+    pub dark: bool = false
+    pub enabled: bool = true
+    pub main_only: bool = false
+    pub hosts: Vec<str> = []
+    pub delta: i64 = 0
+    pub headers: Vec<net.Header> = []
+}
+
+@derive(std.Json)
+pub struct PageMeta {
+    pub ok: bool = true
+    pub url: str = ""
+    pub title: str = ""
+    pub status: u32 = 0
+    pub content_type: str = ""
+    pub doc_w: f32 = 0.0
+    pub doc_h: f32 = 0.0
+    pub scroll_x: f32 = 0.0
+    pub scroll_y: f32 = 0.0
+    pub view_w: f32 = 0.0
+    pub view_h: f32 = 0.0
+    pub can_back: bool = false
+    pub can_forward: bool = false
+    pub history_len: u64 = 0
+    pub history_index: u64 = 0
+    pub render_w: u32 = 0
+    pub render_h: u32 = 0
+    pub scripts: bool = true
+    pub dark: bool = false
+    pub phone: bool = true
+    pub data: str = ""
+    pub error: str = ""
+    pub error_kind: str = ""
+    pub notes: Vec<str> = []
+    pub match_count: u64 = 0
+}
+
+pub fn err_reply(kind: str, msg: str) -> str {
+    std.json.encode(PageMeta { ok: false, error: base.own(msg), error_kind: base.own(kind) })
+}
+
+pub fn parse_proxy(raw: str) -> Option<net.Proxy> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return .None }
+    let u = (try std.url.parse(trimmed)).ok() ?? return .None
+    let scheme = base.own(u.scheme)
+    if !(scheme is "http" | "https" | "socks5" | "socks5h") { return .None }
+    let host = base.own(u.host)
+    if host.is_empty() { return .None }
+    let default_port: u16 = if scheme == "https" { 443 } else if scheme.starts_with("socks") { 1080 } else { 8080 }
+    let port: u16 = if u.port is .Some(p) { p } else { default_port }
+    let user = ""
+    let password = ""
+    if !u.userinfo.is_empty() {
+        if (try u.userinfo.find(":")) is .Ok(colon) {
+            user = base.own(u.userinfo[..colon])
+            password = base.own(u.userinfo[colon + 1..])
+        } else {
+            user = base.own(u.userinfo)
+        }
+    }
+    .Some(net.Proxy { scheme, host, port, user, password })
+}
+
+pub fn to_net_config(cfg: SessionConfig) -> net.Config {
+    let headers: Vec<net.Header> = []
+    if cfg.dnt { headers.push(net.Header { name: "DNT", value: "1" }) }
+    let proxy = parse_proxy(cfg.proxy_url)
+    let font_dirs = cfg.font_dirs.clone()
+    let ca_files = cfg.ca_files.clone()
+    net.Config {
+        user_agent: cfg.user_agent.clone()
+        accept_language: cfg.accept_language.clone()
+        headers: move headers
+        proxy: move proxy
+        insecure: cfg.insecure
+        ca_files: move ca_files
+        block_hosts: cfg.block_hosts.clone()
+        cache_dir: cfg.cache_dir.clone()
+        profile_dir: cfg.profile_dir.clone()
+        font_dirs: move font_dirs
+        allow_private: true
+        allow_file: false
+        http2: true
+        timeout_ms: 25_000
+        connect_timeout_ms: 10_000
+        max_body: 33_554_432
+        cache_bytes: 33_554_432
+    }
+}
+
+pub fn to_page_options(cfg: SessionConfig) -> web.PageOptions {
+    let w = if cfg.width > 0.0 { cfg.width } else { 390.0 }
+    let h = if cfg.height > 0.0 { cfg.height } else { 760.0 }
+    let s = if cfg.scale > 0.1 && cfg.scale < 8.0 { cfg.scale } else { 2.0 }
+    web.PageOptions {
+        width: w
+        height: h
+        scale: s
+        phone: cfg.phone
+        pointing: .Touch
+        dark: cfg.dark
+        scripts: cfg.scripts
+        visuals: cfg.visuals
+        less_data: cfg.less_data
+        settle_ms: 4000
+    }
+}

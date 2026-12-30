@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Crimson Browser</string>
+    <string name="omnibox_hint">Search or type URL</string>
+    <string name="new_tab">New tab</string>
+    <string name="private_tab">Private tab</string>
+    <string name="blood_engine">Blood</string>
+    <string name="webview_engine">WebView</string>
+</resources>

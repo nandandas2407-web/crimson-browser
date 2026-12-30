@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="blood_red">#C81E3A</color>
+    <color name="blood_red_dark">#8F142B</color>
+    <color name="blood_red_soft">#FFE4E8</color>
+    <color name="surface_bg">#FBF9F8</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="surface_bar">#FFFFFF</color>
+    <color name="surface_omnibox">#F2EFF0</color>
+    <color name="surface_private">#13111E</color>
+    <color name="surface_private_bar">#1E1B2E</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="divider">#E5E0E1</color>
+    <color name="secure_green">#15803D</color>
+    <color name="warn_amber">#D97706</color>
+</resources>

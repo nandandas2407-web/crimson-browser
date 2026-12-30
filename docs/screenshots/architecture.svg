@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" width="1120" height="430">
+  <defs>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#161B22"/>
+      <stop offset="100%" stop-color="#10141B"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#FF4D6A"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#34D399"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="430" rx="18" fill="#0D1117"/>
+  <rect x="1" y="1" width="1118" height="428" rx="17" fill="none" stroke="#252D38"/>
+
+  <text x="560" y="42" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="22" font-weight="800">Crimson Browser — Dual-Engine Process-Isolated Architecture</text>
+
+  <!-- UI Layer -->
+  <rect x="48" y="72" width="1024" height="74" rx="14" fill="url(#cardBg)" stroke="#FF4D6A" stroke-opacity="0.5"/>
+  <text x="560" y="102" text-anchor="middle" fill="#FF4D6A" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Adaptive Android Material 3 UI (Kotlin · ViewBinding)</text>
+  <text x="560" y="128" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="13">Phone (&lt;600dp): Bottom Omnibox · BottomSheets · Burn  |  Tablet (sw600dp+): Tab Strip · Split Side Panel · Reader</text>
+
+  <!-- Safety Guard Layer -->
+  <rect x="48" y="168" width="1024" height="58" rx="12" fill="#13221C" stroke="#34D399" stroke-opacity="0.6"/>
+  <text x="560" y="194" text-anchor="middle" fill="#34D399" font-family="system-ui, sans-serif" font-size="14" font-weight="700">On-Device Security Layer (Zero Telemetry)</text>
+  <text x="560" y="214" text-anchor="middle" fill="#D1FAE5" font-family="system-ui, sans-serif" font-size="12">HTTPS-First · SafeBrowsingGuard · Ad &amp; Tracker Blocker · External Intent Prompt · FLAG_SECURE · allowBackup=false</text>
+
+  <!-- Arrows -->
+  <line x1="305" y1="226" x2="305" y2="262" stroke="#FF4D6A" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <line x1="815" y1="226" x2="815" y2="262" stroke="#34D399" stroke-width="2.5" marker-end="url(#arrowGreen)"/>
+
+  <!-- Left: Blood Engine Process -->
+  <rect x="48" y="268" width="500" height="126" rx="14" fill="url(#cardBg)" stroke="#FF4D6A"/>
+  <text x="298" y="298" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Blood Native Worker Process (1 Tab = 1 OS Process)</text>
+  <text x="298" y="322" text-anchor="middle" fill="#FF8FA3" font-family="system-ui, sans-serif" font-size="12">libblood_browser.so (arm64-v8a · API 28+ · 16 KB aligned)</text>
+  <text x="298" y="346" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="12">HTML · CSS · JS · Layout · Paint · Fonts · SVG · WebGL</text>
+  <text x="298" y="368" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="12">Native Tools: Markdown · Links · Tables · Extract · PDF · Eval</text>
+
+  <!-- Right: Hardened WebView -->
+  <rect x="572" y="268" width="500" height="126" rx="14" fill="url(#cardBg)" stroke="#34D399"/>
+  <text x="822" y="298" text-anchor="middle" fill="#FFFFFF" font-family="system-ui, sans-serif" font-size="16" font-weight="700">Hardened Android WebView (Per-Tab Toggle)</text>
+  <text x="822" y="322" text-anchor="middle" fill="#6EE7B7" font-family="system-ui, sans-serif" font-size="12">Seamless 1-tap switch for Video, DRM, WebRTC &amp; Heavy Apps</text>
+  <text x="822" y="346" text-anchor="middle" fill="#CBD5E1" font-family="system-ui, sans-serif" font-size="12">file/content access OFF · Mixed Content OFF · Popup Blocker ON</text>
+  <text x="822" y="368" text-anchor="middle" fill="#94A3B8" font-family="system-ui, sans-serif" font-size="12">Shared Shield Blocklist · Fullscreen Video · Safe Browsing ON</text>
+</svg>

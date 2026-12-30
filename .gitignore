@@ -1,0 +1,25 @@
+# Blood compiler cache & build artifacts
+engine/.blood/
+.blood/
+*.o
+*.k2
+
+# Android / Gradle build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Built native worker binary (rebuilt in CI by .github/workflows/android-apk.yml)
+android/app/src/main/jniLibs/arm64-v8a/libblood_browser.so
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+*~
