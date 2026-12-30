@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,6 +26,7 @@ import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -32,6 +34,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -40,6 +43,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -73,7 +80,9 @@ class MainActivity : AppCompatActivity() {
     private val closedTabs = ArrayDeque<BrowserTab>()
     private val bloodSessions = mutableMapOf<String, BloodEngineSession>()
     private val webViews = mutableMapOf<String, WebView>()
+    private val tabErrors = mutableMapOf<String, BrowserErrorModel>()
     private var activeTabId: String = ""
+    private lateinit var errorPageContainer: FrameLayout
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var fullscreenCustomView: View? = null
@@ -96,9 +105,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        setupEdgeToEdgeInsets()
+        setupErrorPageContainer()
         setupToolbarPlacement()
         setupOmnibox()
         setupBloodViewport()
@@ -106,6 +118,122 @@ class MainActivity : AppCompatActivity() {
         setupBackHandler()
         restoreOrCreateInitialTab()
         handleIncomingIntent(intent)
+    }
+
+    private fun isAppDarkMode(): Boolean {
+        val uiMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return uiMode == Configuration.UI_MODE_NIGHT_YES
+    }
+
+    private fun updateSystemBarsAppearance(isPrivate: Boolean) {
+        val lightIcons = isAppDarkMode() || isPrivate
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !lightIcons
+            isAppearanceLightNavigationBars = !lightIcons
+        }
+    }
+
+    private fun setupEdgeToEdgeInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.rootContainer)
+        updateSystemBarsAppearance(isPrivate = false)
+    }
+
+    private fun setupErrorPageContainer() {
+        errorPageContainer = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            visibility = View.GONE
+        }
+        val insertIndex = binding.contentFrame.indexOfChild(binding.suggestionsList)
+        if (insertIndex >= 0) {
+            binding.contentFrame.addView(errorPageContainer, insertIndex)
+        } else {
+            binding.contentFrame.addView(errorPageContainer)
+        }
+    }
+
+    private fun showErrorPage(tab: BrowserTab, model: BrowserErrorModel) {
+        tabErrors[tab.id] = model
+        if (tab.id != activeTabId) return
+        binding.bloodViewport.visibility = View.GONE
+        binding.webViewRefresh.visibility = View.GONE
+        binding.newTabPage.visibility = View.GONE
+        errorPageContainer.removeAllViews()
+        errorPageContainer.addView(
+            ErrorPageView.build(
+                context = this,
+                model = model,
+                canGoBack = tab.canGoBack,
+                isPrivate = tab.isPrivate,
+                actions = ErrorPageActions(
+                    onRetry = {
+                        if (model.url == "blood://404") {
+                            showErrorPage(tab, ErrorPageMapper.notFound(model.url))
+                        } else if (model.url.isNotBlank()) {
+                            loadInActiveTab(model.url, bypassSafety = true)
+                        }
+                    },
+                    onOpenInWebView = {
+                        tab.engine = EngineMode.WEBVIEW
+                        tabErrors.remove(tab.id)
+                        if (model.url.isNotBlank() && !model.url.startsWith("blood://")) {
+                            loadInActiveTab(model.url, bypassSafety = true)
+                        } else {
+                            renderActiveTabUi()
+                        }
+                    },
+                    onGoBack = {
+                        if (tab.canGoBack) {
+                            goBackActiveTab()
+                        } else {
+                            tabErrors.remove(tab.id)
+                            tab.url = ""
+                            tab.title = if (tab.isPrivate) "Private tab" else "New tab"
+                            renderActiveTabUi()
+                        }
+                    },
+                    onSearchInstead = {
+                        val q = model.url.ifBlank { tab.url }
+                        val searchUrl = prefs.searchEngine.urlTemplate.replace(
+                            "%s",
+                            java.net.URLEncoder.encode(q, "UTF-8")
+                        )
+                        loadInActiveTab(searchUrl, bypassSafety = true)
+                    },
+                    onGoHome = {
+                        tabErrors.remove(tab.id)
+                        val home = prefs.homepage
+                        if (home == "blood://newtab") {
+                            tab.url = ""
+                            tab.title = if (tab.isPrivate) "Private tab" else "New tab"
+                            renderActiveTabUi()
+                        } else {
+                            loadInActiveTab(home)
+                        }
+                    }
+                )
+            )
+        )
+        errorPageContainer.visibility = View.VISIBLE
+        setLoading(tab, false, 0)
+        syncToolbar(tab)
+    }
+
+    private fun hideErrorPage() {
+        if (!::errorPageContainer.isInitialized) return
+        errorPageContainer.visibility = View.GONE
+        errorPageContainer.removeAllViews()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -250,11 +378,35 @@ class MainActivity : AppCompatActivity() {
                 setLoading(tab, true, 30)
                 lifecycleScope.launch {
                     val res = session.tap(x, y)
-                    if (res.ok) {
+                    if (res.ok && res.status in 400..599) {
+                        updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
+                        showErrorPage(
+                            tab,
+                            ErrorPageMapper.fromBloodMeta(
+                                url = res.url.ifBlank { tab.url },
+                                error = res.error,
+                                errorKind = res.errorKind,
+                                status = res.status,
+                                stderr = session.getLastStderr(),
+                                dnsServers = session.lastDnsServers
+                            )
+                        )
+                    } else if (res.ok) {
                         updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
                         renderBloodFrame(tab, session)
                     } else {
                         setLoading(tab, false, 0)
+                        showErrorPage(
+                            tab,
+                            ErrorPageMapper.fromBloodMeta(
+                                url = res.url.ifBlank { tab.url },
+                                error = res.error,
+                                errorKind = res.errorKind,
+                                status = res.status,
+                                stderr = session.getLastStderr(),
+                                dnsServers = session.lastDnsServers
+                            )
+                        )
                     }
                 }
             }
@@ -355,6 +507,7 @@ class MainActivity : AppCompatActivity() {
     private fun closeTab(tab: BrowserTab) {
         if (!tab.isPrivate) closedTabs.addFirst(tab.copy())
         while (closedTabs.size > 10) closedTabs.removeLast()
+        tabErrors.remove(tab.id)
         bloodSessions.remove(tab.id)?.close()
         webViews.remove(tab.id)?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
@@ -385,25 +538,29 @@ class MainActivity : AppCompatActivity() {
     private fun syncTabletTabStrip() {
         val strip = binding.tabletTabStrip ?: return
         strip.removeAllViews()
-        val padH = BrowserUiKit.dp(this, 10)
-        val marginEnd = BrowserUiKit.dp(this, 4)
+        val padH = BrowserUiKit.dp(this, 12)
+        val marginEnd = BrowserUiKit.dp(this, 6)
         tabs.forEach { tab ->
             val active = tab.id == activeTabId
             val chip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = BrowserUiKit.cardDrawable(this@MainActivity, stroke = active).apply {
+                    cornerRadius = BrowserUiKit.dp(this@MainActivity, 10).toFloat()
                     if (tab.isPrivate) setColor(Color.parseColor("#241E38"))
-                    if (active) setStroke(BrowserUiKit.dp(this@MainActivity, 2), ContextCompat.getColor(this@MainActivity, R.color.blood_red))
+                    if (active) setStroke(
+                        BrowserUiKit.dp(this@MainActivity, 2),
+                        ContextCompat.getColor(this@MainActivity, R.color.blood_red)
+                    )
                 }
-                setPadding(padH, BrowserUiKit.dp(this@MainActivity, 4), padH, BrowserUiKit.dp(this@MainActivity, 4))
+                setPadding(padH, BrowserUiKit.dp(this@MainActivity, 4), BrowserUiKit.dp(this@MainActivity, 8), BrowserUiKit.dp(this@MainActivity, 4))
                 layoutParams = LinearLayout.LayoutParams(
-                    BrowserUiKit.dp(this@MainActivity, 176),
-                    BrowserUiKit.dp(this@MainActivity, 32)
+                    BrowserUiKit.dp(this@MainActivity, 192),
+                    BrowserUiKit.dp(this@MainActivity, 34)
                 ).apply { rightMargin = marginEnd }
             }
             chip.addView(TextView(this).apply {
-                text = tab.title.ifBlank { "New tab" }
+                text = tab.title.ifBlank { if (tab.isPrivate) "Private tab" else "New tab" }
                 textSize = 12f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -415,8 +572,8 @@ class MainActivity : AppCompatActivity() {
             })
             chip.addView(TextView(this).apply {
                 text = "✕"
-                textSize = 11f
-                setPadding(BrowserUiKit.dp(this@MainActivity, 8), 0, 0, 0)
+                textSize = 12f
+                setPadding(BrowserUiKit.dp(this@MainActivity, 8), 0, BrowserUiKit.dp(this@MainActivity, 2), 0)
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
                 setOnClickListener { closeTab(tab) }
             })
@@ -469,6 +626,10 @@ class MainActivity : AppCompatActivity() {
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url.toString()
+                        if (url.startsWith("blood://", ignoreCase = true)) {
+                            loadInActiveTab(url)
+                            return true
+                        }
                         if (url.startsWith("http://") || url.startsWith("https://")) return false
                         if (prefs.confirmExternalLinks) {
                             AlertDialog.Builder(this@MainActivity)
@@ -496,6 +657,8 @@ class MainActivity : AppCompatActivity() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         tab.url = url
                         tab.blockedCount = 0
+                        tabErrors.remove(tab.id)
+                        if (tab.id == activeTabId) hideErrorPage()
                         setLoading(tab, true, 15)
                         if (tab.id == activeTabId) syncToolbar(tab)
                     }
@@ -505,11 +668,45 @@ class MainActivity : AppCompatActivity() {
                         tab.title = view.title.orEmpty().ifBlank { url }
                         tab.canGoBack = view.canGoBack()
                         tab.canGoForward = view.canGoForward()
-                        prefs.pagesLoaded += 1
-                        if (!tab.isPrivate) db.addHistory(tab.title, url)
+                        if (!tabErrors.containsKey(tab.id)) {
+                            prefs.pagesLoaded += 1
+                            if (!tab.isPrivate) db.addHistory(tab.title, url)
+                        }
                         setLoading(tab, false, 100)
                         if (tab.id == activeTabId) syncToolbar(tab)
                         persistTabs()
+                    }
+
+                    override fun onReceivedError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        error: WebResourceError
+                    ) {
+                        if (!request.isForMainFrame) return
+                        val errUrl = request.url?.toString().orEmpty().ifBlank { tab.url }
+                        tab.url = errUrl
+                        showErrorPage(
+                            tab,
+                            ErrorPageMapper.fromWebViewError(
+                                url = errUrl,
+                                errorCode = error.errorCode,
+                                description = error.description?.toString().orEmpty()
+                            )
+                        )
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView,
+                        request: WebResourceRequest,
+                        errorResponse: WebResourceResponse
+                    ) {
+                        if (!request.isForMainFrame) return
+                        val status = errorResponse.statusCode
+                        if (status == 404 || status >= 500) {
+                            val errUrl = request.url?.toString().orEmpty().ifBlank { tab.url }
+                            tab.url = errUrl
+                            showErrorPage(tab, ErrorPageMapper.fromHttpStatus(errUrl, status, "System WebView"))
+                        }
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
@@ -626,10 +823,20 @@ class MainActivity : AppCompatActivity() {
     private fun loadInActiveTab(rawUrl: String, bypassSafety: Boolean = false) {
         val url = prefs.resolveInputToUrl(rawUrl)
         val tab = currentTab()
-        if (url == "blood://newtab") {
+        if (url.equals("blood://newtab", ignoreCase = true)) {
+            tabErrors.remove(tab.id)
+            hideErrorPage()
             tab.url = ""
             tab.title = if (tab.isPrivate) "Private tab" else "New tab"
             renderActiveTabUi()
+            return
+        }
+        if (url.equals("blood://404", ignoreCase = true)) {
+            tab.url = "blood://404"
+            tab.title = "404 · Page not found"
+            renderActiveTabUi()
+            showErrorPage(tab, ErrorPageMapper.notFound("blood://404", tab.engine.label))
+            persistTabs()
             return
         }
         if (!bypassSafety) {
@@ -644,6 +851,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
+        tabErrors.remove(tab.id)
+        hideErrorPage()
         tab.url = url
         tab.lastVisited = System.currentTimeMillis()
         renderActiveTabUi()
@@ -657,20 +866,42 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val session = getOrCreateBloodSession(tab)
+            binding.bloodViewport.clearFrame(dark = isAppDarkMode() || prefs.forceDarkPages || tab.isPrivate)
             binding.bloodViewport.resetScroll()
-            binding.bloodViewport.setStatusMessage("Loading $url with Blood engine...")
+            binding.bloodViewport.setStatusMessage("Loading $url with Blood engine…")
             setLoading(tab, true, 25)
             lifecycleScope.launch {
                 val res = session.goto(url, "settled")
-                if (res.ok) {
+                if (res.ok && res.status in 400..599) {
+                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
+                    showErrorPage(
+                        tab,
+                        ErrorPageMapper.fromBloodMeta(
+                            url = res.url.ifBlank { url },
+                            error = res.error,
+                            errorKind = res.errorKind,
+                            status = res.status,
+                            stderr = session.getLastStderr(),
+                            dnsServers = session.lastDnsServers
+                        )
+                    )
+                } else if (res.ok) {
                     updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
                     prefs.pagesLoaded += 1
                     if (!tab.isPrivate) db.addHistory(tab.title, tab.url)
                     renderBloodFrame(tab, session)
                 } else {
-                    binding.bloodViewport.setStatusMessage("Error: ${res.error}")
-                    setLoading(tab, false, 0)
-                    Toast.makeText(this@MainActivity, res.error.ifBlank { "Failed to load" }, Toast.LENGTH_LONG).show()
+                    showErrorPage(
+                        tab,
+                        ErrorPageMapper.fromBloodMeta(
+                            url = url,
+                            error = res.error,
+                            errorKind = res.errorKind,
+                            status = res.status,
+                            stderr = session.getLastStderr(),
+                            dnsServers = session.lastDnsServers
+                        )
+                    )
                 }
             }
         } else {
@@ -685,11 +916,23 @@ class MainActivity : AppCompatActivity() {
         val (sx, sy) = binding.bloodViewport.currentScroll()
         val frame = session.render(sx, sy)
         if (frame.meta.ok && frame.bitmap != null) {
+            tabErrors.remove(tab.id)
+            if (tab.id == activeTabId) hideErrorPage()
             binding.bloodViewport.setFrame(frame.bitmap, frame.meta, prefs.forceDarkPages)
-        } else if (!frame.meta.ok) {
-            binding.bloodViewport.setStatusMessage("Render failed: ${frame.meta.error}")
+            setLoading(tab, false, 100)
+        } else {
+            showErrorPage(
+                tab,
+                ErrorPageMapper.fromBloodMeta(
+                    url = frame.meta.url.ifBlank { tab.url },
+                    error = frame.meta.error.ifBlank { "Blood engine returned an empty frame." },
+                    errorKind = frame.meta.errorKind.ifBlank { "render" },
+                    status = frame.meta.status,
+                    stderr = session.getLastStderr(),
+                    dnsServers = session.lastDnsServers
+                )
+            )
         }
-        setLoading(tab, false, 100)
     }
 
     private fun updateTabFromBlood(tab: BrowserTab, url: String, title: String, back: Boolean, fwd: Boolean) {
@@ -704,25 +947,59 @@ class MainActivity : AppCompatActivity() {
     private fun reloadActiveTab() {
         val tab = currentTab()
         if (tab.isNewTab) return
+        if (tab.url.equals("blood://404", ignoreCase = true)) {
+            showErrorPage(tab, ErrorPageMapper.notFound("blood://404", tab.engine.label))
+            return
+        }
+        tabErrors.remove(tab.id)
+        hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = getOrCreateBloodSession(tab)
+            binding.bloodViewport.clearFrame(dark = isAppDarkMode() || prefs.forceDarkPages || tab.isPrivate)
+            binding.bloodViewport.setStatusMessage("Reloading ${tab.url}…")
             setLoading(tab, true, 30)
             lifecycleScope.launch {
                 val res = session.reload()
-                if (res.ok) {
+                if (res.ok && res.status in 400..599) {
+                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
+                    showErrorPage(
+                        tab,
+                        ErrorPageMapper.fromBloodMeta(
+                            url = res.url.ifBlank { tab.url },
+                            error = res.error,
+                            errorKind = res.errorKind,
+                            status = res.status,
+                            stderr = session.getLastStderr(),
+                            dnsServers = session.lastDnsServers
+                        )
+                    )
+                } else if (res.ok) {
                     updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
                     renderBloodFrame(tab, session)
                 } else {
-                    setLoading(tab, false, 0)
+                    showErrorPage(
+                        tab,
+                        ErrorPageMapper.fromBloodMeta(
+                            url = tab.url,
+                            error = res.error,
+                            errorKind = res.errorKind,
+                            status = res.status,
+                            stderr = session.getLastStderr(),
+                            dnsServers = session.lastDnsServers
+                        )
+                    )
                 }
             }
         } else {
+            renderActiveTabUi()
             webViews[tab.id]?.reload()
         }
     }
 
     private fun goBackActiveTab() {
         val tab = currentTab()
+        tabErrors.remove(tab.id)
+        hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = bloodSessions[tab.id] ?: return
             lifecycleScope.launch {
@@ -733,12 +1010,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
+            renderActiveTabUi()
             webViews[tab.id]?.goBack()
         }
     }
 
     private fun goForwardActiveTab() {
         val tab = currentTab()
+        tabErrors.remove(tab.id)
+        hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = bloodSessions[tab.id] ?: return
             lifecycleScope.launch {
@@ -749,12 +1029,15 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
+            renderActiveTabUi()
             webViews[tab.id]?.goForward()
         }
     }
 
     private fun toggleActiveTabEngine() {
         val tab = currentTab()
+        tabErrors.remove(tab.id)
+        hideErrorPage()
         tab.engine = if (tab.engine == EngineMode.BLOOD) EngineMode.WEBVIEW else EngineMode.BLOOD
         Toast.makeText(this, "Switched tab to ${tab.engine.label} engine", Toast.LENGTH_SHORT).show()
         if (!tab.isNewTab) {
@@ -771,8 +1054,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+        updateSystemBarsAppearance(tab.isPrivate)
 
         val isPrivateBar = tab.isPrivate
+        binding.rootContainer.setBackgroundColor(
+            if (isPrivateBar) ContextCompat.getColor(this, R.color.surface_private_bar)
+            else ContextCompat.getColor(this, R.color.surface_bg)
+        )
         binding.browserToolbar.setBackgroundColor(
             if (isPrivateBar) ContextCompat.getColor(this, R.color.surface_private_bar)
             else ContextCompat.getColor(this, R.color.surface_bar)
@@ -783,16 +1071,22 @@ class MainActivity : AppCompatActivity() {
         )
         binding.privateBanner.visibility = if (isPrivateBar) View.VISIBLE else View.GONE
 
-        if (tab.isNewTab) {
+        val tabError = tabErrors[tab.id]
+        if (tabError != null) {
+            showErrorPage(tab, tabError)
+        } else if (tab.isNewTab) {
+            hideErrorPage()
             binding.newTabPage.visibility = View.VISIBLE
             binding.bloodViewport.visibility = View.GONE
             binding.webViewRefresh.visibility = View.GONE
             populateNewTabPage(tab)
         } else if (tab.engine == EngineMode.BLOOD) {
+            hideErrorPage()
             binding.newTabPage.visibility = View.GONE
             binding.webViewRefresh.visibility = View.GONE
             binding.bloodViewport.visibility = View.VISIBLE
         } else {
+            hideErrorPage()
             binding.newTabPage.visibility = View.GONE
             binding.bloodViewport.visibility = View.GONE
             binding.webViewRefresh.visibility = View.VISIBLE
@@ -822,6 +1116,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSiteSecurity.setImageResource(
             if (tab.url.startsWith("https://")) R.drawable.ic_lock else R.drawable.ic_shield
         )
+        syncTabletTabStrip()
     }
 
     private fun setLoading(tab: BrowserTab, loading: Boolean, progress: Int) {
@@ -941,6 +1236,7 @@ class MainActivity : AppCompatActivity() {
                 bloodSessions.clear()
                 webViews.values.forEach { it.destroy() }
                 webViews.clear()
+                tabErrors.clear()
                 tabs.clear()
                 createTab("", isPrivate = false, select = true)
             }
@@ -1041,6 +1337,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 },
+                onPrivacyShield = { showSiteSecurityDialog() },
                 onSettings = {
                     SettingsSheet.show(
                         context = this,
@@ -1257,6 +1554,7 @@ class MainActivity : AppCompatActivity() {
                     it.destroy()
                 }
                 webViews.clear()
+                tabErrors.clear()
                 tabs.clear()
                 closedTabs.clear()
                 clearAllBrowsingData()

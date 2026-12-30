@@ -78,14 +78,53 @@ class BloodEngineSession(
     private var process: Process? = null
     private var tx: DataOutputStream? = null
     private var rx: DataInputStream? = null
+    private val stderrLock = Any()
+    private val stderrBuf = StringBuilder()
+    @Volatile private var stderrThread: Thread? = null
+    @Volatile var lastDnsServers: List<String> = emptyList()
+        private set
 
     val isAvailable: Boolean get() = NativeBlood.loaded
+
+    fun getLastStderr(): String = synchronized(stderrLock) { stderrBuf.toString().trim() }
+
+    private fun appendStderr(chunk: String) = synchronized(stderrLock) {
+        stderrBuf.append(chunk)
+        if (stderrBuf.length > 2048) {
+            stderrBuf.delete(0, stderrBuf.length - 2048)
+        }
+    }
+
+    private fun clearStderr() = synchronized(stderrLock) {
+        stderrBuf.setLength(0)
+    }
+
+    private fun resolveSystemDnsServers(): List<String> {
+        val v4 = mutableListOf<String>()
+        val v6 = mutableListOf<String>()
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val network = cm?.activeNetwork
+            val props = if (network != null) cm.getLinkProperties(network) else null
+            props?.dnsServers?.forEach { addr ->
+                val raw = addr.hostAddress?.substringBefore('%')?.trim().orEmpty()
+                if (raw.isEmpty() || raw == "127.0.0.1" || raw == "::1") return@forEach
+                if (raw.contains(':')) v6.add(raw) else v4.add(raw)
+            }
+        } catch (_: Throwable) {
+        }
+        val combined = (v4 + v6).distinct().take(4)
+        return combined.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+    }
 
     private fun ensureProcess(): Boolean = synchronized(lock) {
         val p = process
         if (p != null && p.isAlive && tx != null && rx != null) return true
         val bin = NativeBlood.binaryPath ?: return false
         val caBundle = CaBundleExporter.ensureBundle(context)
+        val dnsServers = resolveSystemDnsServers()
+        lastDnsServers = dnsServers
+        clearStderr()
         val cacheDir = if (isPrivate) "" else File(context.cacheDir, "blood-http").apply { mkdirs() }.absolutePath
         val profileDir = if (isPrivate) "" else File(context.filesDir, "blood-profile").apply { mkdirs() }.absolutePath
         val ua = prefs.customUserAgent.ifBlank {
@@ -112,6 +151,7 @@ class BloodEngineSession(
                 put("/system/fonts")
                 put(File(context.filesDir, "fonts").absolutePath)
             })
+            put("dns_servers", JSONArray(dnsServers))
             if (caBundle != null) {
                 put("ca_files", JSONArray().apply { put(caBundle) })
             }
@@ -127,21 +167,38 @@ class BloodEngineSession(
             pb.environment()["HOME"] = context.filesDir.absolutePath
             pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
             val started = pb.start()
+            val errStream = started.errorStream
+            stderrThread = Thread({
+                try {
+                    val buf = ByteArray(1024)
+                    while (true) {
+                        val n = errStream.read(buf)
+                        if (n <= 0) break
+                        appendStderr(String(buf, 0, n, Charsets.UTF_8))
+                    }
+                } catch (_: Throwable) {
+                }
+            }, "crimson-blood-stderr").apply {
+                isDaemon = true
+                start()
+            }
             process = started
             tx = DataOutputStream(BufferedOutputStream(started.outputStream))
             rx = DataInputStream(BufferedInputStream(started.inputStream))
             true
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            appendStderr("spawn failed: ${t.message}")
             false
         }
     }
 
     private fun execRaw(cmd: JSONObject): WorkerResponse = synchronized(lock) {
         if (!ensureProcess()) {
+            val details = getLastStderr().ifBlank { NativeBlood.loadError ?: "arm64-v8a required" }
             return WorkerResponse(
                 BloodPageMeta(
                     ok = false,
-                    error = "Blood native engine is not available on this device/ABI (${NativeBlood.loadError ?: "arm64-v8a required"}).",
+                    error = "Blood native engine is not available on this device/ABI ($details).",
                     errorKind = "unavailable"
                 )
             )
@@ -193,8 +250,14 @@ class BloodEngineSession(
             @Suppress("UNREACHABLE_CODE")
             WorkerResponse(BloodPageMeta(ok = false, error = "unexpected EOF"))
         } catch (t: Throwable) {
+            try { stderrThread?.join(150) } catch (_: Throwable) {}
+            val stderr = getLastStderr()
             destroyLocked()
-            WorkerResponse(BloodPageMeta(ok = false, error = "Blood worker exited: ${t.message}", errorKind = "crashed"))
+            val msg = buildString {
+                append("Blood worker exited: ${t.message ?: t.javaClass.simpleName}")
+                if (stderr.isNotBlank()) append("\n$stderr")
+            }
+            WorkerResponse(BloodPageMeta(ok = false, error = msg, errorKind = "crashed"))
         }
     }
 
@@ -395,6 +458,7 @@ class BloodEngineSession(
         tx = null
         rx = null
         process = null
+        stderrThread = null
     }
 
     fun close() = synchronized(lock) {

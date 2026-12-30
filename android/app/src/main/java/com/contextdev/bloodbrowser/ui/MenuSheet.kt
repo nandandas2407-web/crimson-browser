@@ -84,6 +84,7 @@ data class MenuCallbacks(
     val onAddShortcut: () -> Unit,
     val onToggleAdBlockForSite: () -> Unit,
     val onToggleForceDark: () -> Unit,
+    val onPrivacyShield: () -> Unit,
     val onSettings: () -> Unit
 )
 
@@ -100,33 +101,53 @@ object MenuSheet {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(context, R.color.surface_bg))
-            setPadding(0, BrowserUiKit.dp(context, 8), 0, BrowserUiKit.dp(context, 20))
+            setPadding(0, BrowserUiKit.dp(context, 10), 0, BrowserUiKit.dp(context, 22))
         }
 
-        // Top nav strip
+        // Top nav strip with high-contrast 48dp touch targets
         val nav = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(BrowserUiKit.dp(context, 12), BrowserUiKit.dp(context, 8), BrowserUiKit.dp(context, 12), BrowserUiKit.dp(context, 8))
+            setPadding(
+                BrowserUiKit.dp(context, 12),
+                BrowserUiKit.dp(context, 6),
+                BrowserUiKit.dp(context, 12),
+                BrowserUiKit.dp(context, 10)
+            )
         }
-        fun navBtn(label: String, enabled: Boolean = true, action: () -> Unit) {
+        val rippleAttr = android.util.TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
+        fun navBtn(label: String, desc: String, enabled: Boolean = true, action: () -> Unit) {
             nav.addView(TextView(context).apply {
                 text = label
-                textSize = 16f
+                contentDescription = desc
+                textSize = 22f
+                setTypeface(null, Typeface.BOLD)
                 gravity = Gravity.CENTER
-                alpha = if (enabled) 1f else 0.35f
+                alpha = if (enabled) 1f else 0.28f
                 isEnabled = enabled
                 setTextColor(ContextCompat.getColor(context, R.color.text_primary))
-                layoutParams = LinearLayout.LayoutParams(0, BrowserUiKit.dp(context, 44), 1f)
+                setBackgroundResource(rippleAttr.resourceId)
+                layoutParams = LinearLayout.LayoutParams(0, BrowserUiKit.dp(context, 48), 1f)
                 setOnClickListener { dlg.dismiss(); action() }
             })
         }
-        navBtn("←", tab.canGoBack, cb.onBack)
-        navBtn("→", tab.canGoForward, cb.onForward)
-        navBtn(if (bookmarked) "★" else "☆", !tab.isNewTab, cb.onToggleBookmark)
-        navBtn("↗", !tab.isNewTab, cb.onShare)
-        navBtn("↻", true, cb.onReload)
+        navBtn("←", "Back", tab.canGoBack, cb.onBack)
+        navBtn("→", "Forward", tab.canGoForward, cb.onForward)
+        navBtn(if (bookmarked) "★" else "☆", "Bookmark", !tab.isNewTab, cb.onToggleBookmark)
+        navBtn("↗", "Share", !tab.isNewTab, cb.onShare)
+        navBtn("↻", "Reload", true, cb.onReload)
         root.addView(nav)
+
+        root.addView(android.view.View(context).apply {
+            setBackgroundColor(ContextCompat.getColor(context, R.color.divider))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                BrowserUiKit.dp(context, 1)
+            ).apply {
+                setMargins(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), BrowserUiKit.dp(context, 10))
+            }
+        })
 
         val scroll = ScrollView(context)
         val body = LinearLayout(context).apply {
@@ -147,7 +168,7 @@ object MenuSheet {
             "History" to cb.onHistory,
             "Downloads" to cb.onDownloads,
             "Reader mode" to cb.onReaderMode,
-            "Blood tools" to cb.onBloodTools,
+            "Crimson tools" to cb.onBloodTools,
             "Find in page" to cb.onFindInPage,
             (if (tab.isDesktop) "Mobile site" else "Desktop site") to cb.onToggleDesktop,
             (if (forceDark) "Light pages" else "Dark pages") to cb.onToggleForceDark,
@@ -156,6 +177,7 @@ object MenuSheet {
             "Screenshot" to cb.onSaveScreenshot,
             "Read later" to cb.onAddToReadingList,
             "Add shortcut" to cb.onAddShortcut,
+            "Privacy shield" to cb.onPrivacyShield,
             "Settings" to cb.onSettings
         )
 
@@ -167,7 +189,7 @@ object MenuSheet {
                 gravity = Gravity.CENTER
                 maxLines = 2
                 setTextColor(
-                    if (label == "Blood tools") ContextCompat.getColor(context, R.color.blood_red)
+                    if (label == "Crimson tools") ContextCompat.getColor(context, R.color.blood_red)
                     else ContextCompat.getColor(context, R.color.text_primary)
                 )
                 background = BrowserUiKit.cardDrawable(context)

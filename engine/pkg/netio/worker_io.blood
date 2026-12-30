@@ -42,7 +42,9 @@ priv fn park_page(mut io:Io, ticket:u64) needs { std.sys.Net, std.sys.Poll, std.
         let key = [0u8;16]
         io.rng.take(mut key)
         let sip = std.crypto.SipKey.from_bytes(key)
-        io.dns = blank_dns(sip)
+        let fresh_dns = blank_dns(sip)
+        if !io.config.dns_servers.is_empty() { fresh_dns.set_servers(io.config.dns_servers) }
+        io.dns = move fresh_dns
         if !io.roots.is_empty() { io.roots[0].reset_sessions() }
         io.groups = []
         io.group_of = std.SecureMap.with_key(sip)
@@ -72,6 +74,7 @@ priv fn begin_page(mut io:Io,id:ReqId,previous:u64,move config:Config)
     config.font_config = io.config.font_config.clone()
     config.profile_dir = io.config.profile_dir.clone()
     config.font_dirs = io.config.font_dirs.clone()
+    if config.dns_servers.is_empty() { config.dns_servers = io.config.dns_servers.clone() }
     io.config = move config
     let seed = io.random32()
     let bytes:Vec<u8> = [if hit {1u8} else {0u8}]

@@ -83,6 +83,20 @@ priv fn dns_words(line: str) -> Vec<str> {
     out
 }
 
+/// Install explicit DNS resolver IP addresses (e.g. from Android ConnectivityManager).
+pub fn Dns.set_servers(mut d: Dns, servers: [str]) {
+    for raw in servers {
+        if d.servers.len() >= 4 { break }
+        let s = raw.trim()
+        if s.is_empty() { continue }
+        let end = s.find("%") ?? s.len()
+        let cleaned = base.own(s[0..end])
+        if (try std.sys.IpAddr.parse_bytes(cleaned)).ok() is .Some(ip) {
+            d.servers.push(std.sys.SocketAddr.from_ip(ip, 53))
+        }
+    }
+}
+
 priv fn dns_read_conf(mut d: Dns, text: str) {
     for line in text.lines() {
         let w = dns_words(line)
@@ -101,7 +115,11 @@ priv fn dns_read_conf(mut d: Dns, text: str) {
             }
         }
     }
-    if d.servers.is_empty() { d.servers.push(std.sys.SocketAddr.localhost(53)) }
+    if d.servers.is_empty() {
+        // Android and minimal containers have no /etc/resolv.conf; fall back to public DNS.
+        if (try std.sys.IpAddr.parse_bytes("1.1.1.1")).ok() is .Some(ip) { d.servers.push(std.sys.SocketAddr.from_ip(ip, 53)) }
+        if (try std.sys.IpAddr.parse_bytes("8.8.8.8")).ok() is .Some(ip) { d.servers.push(std.sys.SocketAddr.from_ip(ip, 53)) }
+    }
 }
 
 priv fn dns_read_hosts(mut d: Dns, text: str) {

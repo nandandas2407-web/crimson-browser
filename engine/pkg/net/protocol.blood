@@ -377,6 +377,8 @@ pub struct Config {
     pub home: str = ""
     pub data_home: str = ""
     pub font_config: str = ""
+    /// Explicit DNS resolver IP addresses (used on Android where /etc/resolv.conf does not exist).
+    pub dns_servers: Vec<str> = []
 }
 
 /// The proxy for a connection to a server, before the bypass list.

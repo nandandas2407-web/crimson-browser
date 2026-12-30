@@ -259,13 +259,15 @@ priv fn io_open(config: net.Config, events: std.sync.Sink<net.Event>, boot: std.
             fail std.sys.IoError { kind, path }
         }
     }
+    let initial_dns = blank_dns(sip)
+    if !config.dns_servers.is_empty() { initial_dns.set_servers(config.dns_servers) }
     Io {
         font_lock: Vec.new_linear<std.os.Fd>()
         config: config.clone(), events: events.share(), bell: .None, poller: move opened
         jobs: [], free_jobs: [], ids: Map.new()
         groups: [], group_of: std.SecureMap.with_key(sip), dirty: []
         conns: Vec.new_linear<Conn>(), free_conns: [], open: 0
-        dns: blank_dns(sip), lookups: Vec.new_linear<DnsWait>()
+        dns: move initial_dns, lookups: Vec.new_linear<DnsWait>()
         roots: [], root_checks: Vec.new_linear<RootCheck>()
         jar: Jar.new(), cache: Cache.new(config.cache_bytes, config.cache_dir), sockets: []
         rng: move rng, now: std.sys.Clock.now(), unix: std.sys.Clock.wall().ns / 1_000_000_000, next: 0

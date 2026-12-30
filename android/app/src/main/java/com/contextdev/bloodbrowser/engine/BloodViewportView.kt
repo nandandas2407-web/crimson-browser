@@ -6,13 +6,18 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.OverScroller
+import androidx.core.content.ContextCompat
+import com.contextdev.bloodbrowser.R
 import kotlin.math.max
 
 /**
@@ -43,17 +48,16 @@ class BloodViewportView @JvmOverloads constructor(
     private var renderScale = resources.displayMetrics.density.coerceIn(1.5f, 2.5f)
     private var statusMessage: String? = null
 
-    private val bgPaint = Paint().apply { color = Color.WHITE }
+    private val bgPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.surface_bg) }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val scrollbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(95, 90, 90, 90) }
-    private val msgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(100, 116, 139)
-        textSize = android.util.TypedValue.applyDimension(
-            android.util.TypedValue.COMPLEX_UNIT_SP,
+    private val scrollbarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 120, 130, 145) }
+    private val msgPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ContextCompat.getColor(context, R.color.text_secondary)
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
             14f,
             resources.displayMetrics
         )
-        textAlign = Paint.Align.CENTER
     }
     private val drawMatrix = Matrix()
     private val scroller = OverScroller(context)
@@ -154,9 +158,24 @@ class BloodViewportView @JvmOverloads constructor(
         return w to h
     }
 
+    fun setDarkBackground(dark: Boolean) {
+        bgPaint.color = if (dark) Color.rgb(13, 17, 23) else ContextCompat.getColor(context, R.color.surface_bg)
+        msgPaint.color = if (dark) Color.rgb(148, 163, 184) else ContextCompat.getColor(context, R.color.text_secondary)
+        invalidate()
+    }
+
     fun setStatusMessage(msg: String?) {
         statusMessage = msg
         invalidate()
+    }
+
+    fun clearFrame(dark: Boolean = false) {
+        frameBitmap?.let { if (!it.isRecycled) it.recycle() }
+        frameBitmap = null
+        frameScrollX = 0f
+        frameScrollY = 0f
+        statusMessage = null
+        setDarkBackground(dark)
     }
 
     fun setFrame(bitmap: Bitmap?, meta: BloodPageMeta, dark: Boolean) {
@@ -232,6 +251,11 @@ class BloodViewportView @JvmOverloads constructor(
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        clampScroll()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
@@ -247,7 +271,18 @@ class BloodViewportView @JvmOverloads constructor(
             drawMatrix.postTranslate(dx, dy)
             canvas.drawBitmap(bmp, drawMatrix, bitmapPaint)
         } else if (!statusMessage.isNullOrBlank()) {
-            canvas.drawText(statusMessage!!, width / 2f, height / 2f, msgPaint)
+            val padPx = (28f * resources.displayMetrics.density).toInt()
+            val textW = (width - padPx * 2).coerceAtLeast(120)
+            val msg = statusMessage!!
+            val layout = StaticLayout.Builder
+                .obtain(msg, 0, msg.length, msgPaint, textW)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setLineSpacing(0f, 1.25f)
+                .build()
+            canvas.save()
+            canvas.translate(padPx.toFloat(), ((height - layout.height) / 2f).coerceAtLeast(padPx.toFloat()))
+            layout.draw(canvas)
+            canvas.restore()
         }
 
         // Scrollbar indicator

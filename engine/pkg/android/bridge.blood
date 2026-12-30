@@ -17,8 +17,12 @@ pub fn main() -> u8 {
         }
         let cfg_text = if args.len() > 0 { args[0].clone() } else { "{}" }
         let cfg = std.json.decode<SessionConfig>(cfg_text) catch {
-            std.json.Bad { .. } => SessionConfig {}
+            std.json.Bad { at, expected, .. } => {
+                std.sys.Stdio.eprintln("crimson-worker: bad SessionConfig JSON at byte $at (expected $expected)")
+                SessionConfig {}
+            }
         }
+        std.sys.Stdio.eprintln("crimson-worker: started dns=${cfg.dns_servers.len()} ca=${cfg.ca_files.len()} fonts=${cfg.font_dirs.len()}")
         let net_cfg = net.host_paths(to_net_config(cfg))
         let opts = to_page_options(cfg)
         let ua = cfg.user_agent.clone()

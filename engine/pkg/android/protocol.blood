@@ -20,6 +20,7 @@ pub struct SessionConfig {
     pub proxy_url: str = ""
     pub insecure: bool = false
     pub block_hosts: Vec<str> = []
+    pub dns_servers: Vec<str> = []
     pub dnt: bool = false
 }
 
@@ -129,6 +130,7 @@ pub fn to_net_config(cfg: SessionConfig) -> net.Config {
         cache_dir: cfg.cache_dir.clone()
         profile_dir: cfg.profile_dir.clone()
         font_dirs: move font_dirs
+        dns_servers: cfg.dns_servers.clone()
         allow_private: true
         allow_file: false
         http2: true
