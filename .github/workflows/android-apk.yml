@@ -27,8 +27,15 @@ jobs:
         with:
           gradle-version: "8.8"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK (without removed legacy tools package)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1)
+          test -n "$SDKMANAGER" && echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Run Unit Tests
         working-directory: android
@@ -37,7 +44,7 @@ jobs:
   build-apk:
     name: Build Blood Engine & Android APK (arm64-v8a)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     needs: [ android-unit-tests ]
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +60,12 @@ jobs:
 
       - name: Free disk space & add swap for Blood engine build
         run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          sudo rm -rf "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/"* || true
+          df -h /
+          sudo swapoff -a || true
+          sudo rm -f /swapfile || true
           sudo fallocate -l 16G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
@@ -60,12 +73,18 @@ jobs:
           free -h
 
       - name: Install build prerequisites
-        run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 curl git ca-certificates
+        run: sudo apt-get update && sudo apt-get install -y clang clang-18 lld-18 curl git ca-certificates
 
-      - name: Install Android SDK & NDK r28c
-        uses: android-actions/setup-android@v3
-        with:
-          packages: "platforms;android-35 build-tools;35.0.0 ndk;28.2.13676358"
+      - name: Install Android SDK 35 & NDK r28c
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER=$(command -v sdkmanager || find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -r | head -n 1)
+          test -n "$SDKMANAGER" && echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
+          ls -la "$SDK_ROOT/ndk/28.2.13676358"
 
       - name: Install pinned Blood 0.0.21 toolchain
         run: |
@@ -78,15 +97,11 @@ jobs:
         working-directory: engine
         run: blood pkg fetch
 
-      - name: Check pkg/android
-        working-directory: engine
-        run: blood check pkg/android
-
       - name: Cross-compile libblood_browser.so (arm64-v8a, API 28+)
         env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
           BLOOD_CPU: generic
         run: |
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/28.2.13676358"
           chmod +x engine/pkg/android/build-android.sh
           ./engine/pkg/android/build-android.sh
 

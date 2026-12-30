@@ -15,6 +15,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 export ANDROID_NDK_HOME="$NDK"
 export BLOOD_CPU="${BLOOD_CPU:-generic}"
 
+cd "$ENGINE_ROOT"
 blood build android.main \
     --target android-arm64 \
     --emit exe \
