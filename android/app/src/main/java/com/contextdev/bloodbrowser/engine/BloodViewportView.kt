@@ -50,10 +50,10 @@ class BloodViewportView @JvmOverloads constructor(
 
     private fun computeOptimalRenderScale(): Float {
         val dm = resources.displayMetrics
-        val base = dm.density.coerceIn(1.25f, 2.0f)
+        val base = dm.density.coerceIn(1.15f, 1.75f)
         val cssW = (dm.widthPixels / dm.density.coerceAtLeast(1f)).coerceAtLeast(320f)
         val cssH = (dm.heightPixels * 0.85f / dm.density.coerceAtLeast(1f)).coerceAtLeast(480f)
-        val maxPixels = 2_200_000f
+        val maxPixels = 1_400_000f
         val projected = (cssW * base) * (cssH * base)
         return if (projected > maxPixels) {
             (base * kotlin.math.sqrt(maxPixels / projected)).coerceAtLeast(1.0f)

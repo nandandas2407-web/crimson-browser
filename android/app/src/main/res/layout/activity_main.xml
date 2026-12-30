@@ -109,7 +109,7 @@
             android:id="@+id/newTabPage"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/surface_bg"
+            android:background="@drawable/bg_hero_glow"
             android:fillViewport="true">
 
             <LinearLayout
@@ -376,18 +376,30 @@
             <LinearLayout
                 android:id="@+id/omniboxPill"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="42dp"
                 android:layout_marginHorizontal="4dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_omnibox"
+                android:elevation="2dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="10dp">
+                android:paddingHorizontal="8dp">
+
+                <ImageButton
+                    android:id="@+id/btnOmniboxPlus"
+                    android:layout_width="28dp"
+                    android:layout_height="28dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="Upload file or quick action"
+                    android:padding="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_add" />
 
                 <ImageView
                     android:id="@+id/btnSiteSecurity"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginStart="2dp"
                     android:contentDescription="Site security"
                     android:src="@drawable/ic_shield" />
 
@@ -398,9 +410,11 @@
                     android:layout_marginHorizontal="6dp"
                     android:layout_weight="1"
                     android:background="@null"
+                    android:focusable="true"
+                    android:focusableInTouchMode="true"
                     android:hint="@string/omnibox_hint"
                     android:imeOptions="actionGo"
-                    android:inputType="textUri"
+                    android:inputType="textUri|textNoSuggestions"
                     android:selectAllOnFocus="true"
                     android:singleLine="true"
                     android:textColor="@color/text_primary"

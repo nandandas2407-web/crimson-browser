@@ -18,6 +18,8 @@ export BLOOD_CPU="${BLOOD_CPU:-generic}"
 cd "$ENGINE_ROOT"
 blood build android.main \
     --target android-arm64 \
+    --release \
+    --opt 3 \
     --emit exe \
     -o "$OUT_BIN"
 

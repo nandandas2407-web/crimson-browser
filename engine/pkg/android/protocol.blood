@@ -55,6 +55,8 @@ pub struct Command {
     pub hosts: Vec<str> = []
     pub delta: i64 = 0
     pub headers: Vec<net.Header> = []
+    pub clear: bool = false
+    pub submit: bool = false
 }
 
 @derive(std.Json)
@@ -84,6 +86,13 @@ pub struct PageMeta {
     pub error_kind: str = ""
     pub notes: Vec<str> = []
     pub match_count: u64 = 0
+    pub focused_editable: bool = false
+    pub focused_tag: str = ""
+    pub focused_type: str = ""
+    pub focused_value: str = ""
+    pub focused_placeholder: str = ""
+    pub load_ms: u64 = 0
+    pub render_ms: u64 = 0
 }
 
 pub fn err_reply(kind: str, msg: str) -> str {

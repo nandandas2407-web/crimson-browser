@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
@@ -36,6 +37,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -57,7 +59,10 @@ import com.contextdev.bloodbrowser.R
 import com.contextdev.bloodbrowser.data.BrowserTab
 import com.contextdev.bloodbrowser.data.DownloadEntry
 import com.contextdev.bloodbrowser.data.EngineMode
+import com.contextdev.bloodbrowser.data.ExtensionEngine
+import com.contextdev.bloodbrowser.data.ExtensionStore
 import com.contextdev.bloodbrowser.data.PageSuggestion
+import com.contextdev.bloodbrowser.data.SiteLogos
 import com.contextdev.bloodbrowser.data.ToolbarPosition
 import com.contextdev.bloodbrowser.databinding.ActivityMainBinding
 import com.contextdev.bloodbrowser.engine.AdBlocker
@@ -75,13 +80,17 @@ class MainActivity : AppCompatActivity() {
     private val app by lazy { application as BloodBrowserApp }
     private val prefs by lazy { app.prefs }
     private val db by lazy { app.db }
+    private val extensionStore by lazy { ExtensionStore(this) }
 
     private val tabs = mutableListOf<BrowserTab>()
     private val closedTabs = ArrayDeque<BrowserTab>()
     private val bloodSessions = mutableMapOf<String, BloodEngineSession>()
     private val webViews = mutableMapOf<String, WebView>()
     private val tabErrors = mutableMapOf<String, BrowserErrorModel>()
+    private val tabConsoleLogs = mutableMapOf<String, MutableList<String>>()
+    private val tabNetworkLogs = mutableMapOf<String, MutableList<String>>()
     private var activeTabId: String = ""
+    private var inspectPickerActive: Boolean = false
     private lateinit var errorPageContainer: FrameLayout
     private var navJob: kotlinx.coroutines.Job? = null
     private var scrollRenderJob: kotlinx.coroutines.Job? = null
@@ -96,8 +105,71 @@ class MainActivity : AppCompatActivity() {
     private val filePickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        fileChooserCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
-        fileChooserCallback = null
+        if (fileChooserCallback != null) {
+            fileChooserCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+            fileChooserCallback = null
+        } else if (uris.isNotEmpty()) {
+            val names = uris.joinToString(", ") { it.lastPathSegment ?: it.toString() }
+            Toast.makeText(this, "Selected ${uris.size} file(s): $names", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val extensionFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Custom Extension"
+            val ext = ExtensionEngine.parseImport(raw, name)
+            if (ext != null) {
+                extensionStore.install(ext)
+                Toast.makeText(this, "Installed extension: ${ext.name}", Toast.LENGTH_LONG).show()
+                openExtensionsSheet()
+            } else {
+                Toast.makeText(this, "Invalid extension JSON or userscript", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Failed to read extension file: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val localFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val mime = contentResolver.getType(uri).orEmpty()
+            val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val tab = currentTab()
+            if (mime.contains("html") || text.trimStart().startsWith("<")) {
+                if (tab.engine == EngineMode.WEBVIEW) {
+                    tab.url = "about:blank"
+                    tab.title = uri.lastPathSegment ?: "Local HTML"
+                    renderActiveTabUi()
+                    getOrCreateWebView(tab).loadDataWithBaseURL("https://local.crimson/", text, "text/html", "UTF-8", null)
+                } else {
+                    val session = getOrCreateBloodSession(tab)
+                    tab.url = "https://local.crimson/"
+                    tab.title = uri.lastPathSegment ?: "Local HTML"
+                    renderActiveTabUi()
+                    lifecycleScope.launch {
+                        session.setContent(text, "https://local.crimson/")
+                        renderBloodFrame(tab, session)
+                    }
+                }
+            } else {
+                val escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                val html = "<html><body style='background:#0d1117;color:#f8fafc;font-family:monospace;padding:16px;white-space:pre-wrap;'>$escaped</body></html>"
+                tab.url = "https://local.crimson/file"
+                tab.title = uri.lastPathSegment ?: "Local File"
+                tab.engine = EngineMode.WEBVIEW
+                renderActiveTabUi()
+                getOrCreateWebView(tab).loadDataWithBaseURL("https://local.crimson/", html, "text/html", "UTF-8", null)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Couldn't open file: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private val suggestionsAdapter = SuggestionsAdapter { item ->
@@ -364,6 +436,7 @@ class MainActivity : AppCompatActivity() {
         binding.engineBadge.setOnClickListener { toggleActiveTabEngine() }
         binding.btnSiteSecurity.setOnClickListener { showSiteSecurityDialog() }
         binding.addShortcutBtn.setOnClickListener { showAddShortcutDialog() }
+        binding.btnOmniboxPlus.setOnClickListener { showPlusQuickMenu() }
 
         // Tablet-only controls (nullable on phone layout)
         binding.btnBack?.setOnClickListener { goBackActiveTab() }
@@ -409,11 +482,28 @@ class MainActivity : AppCompatActivity() {
             val tab = currentTab()
             val session = bloodSessions[tab.id]
             if (session != null && tab.engine == EngineMode.BLOOD) {
-                navJob?.cancel()
-                setLoading(tab, true, 30)
-                navJob = lifecycleScope.launch {
-                    val frame = session.tapRender(x, y)
-                    applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
+                if (inspectPickerActive) {
+                    inspectPickerActive = false
+                    lifecycleScope.launch {
+                        val res = session.inspectAt(x, y)
+                        showInspectResultDialog(res.data.ifBlank { res.error })
+                    }
+                } else {
+                    navJob?.cancel()
+                    setLoading(tab, true, 30)
+                    navJob = lifecycleScope.launch {
+                        val frame = session.tapRender(x, y)
+                        applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
+                        if (frame.meta.ok && frame.meta.focusedEditable) {
+                            showBloodTextInputDialog(
+                                cssX = x,
+                                cssY = y,
+                                initialValue = frame.meta.focusedValue,
+                                placeholder = frame.meta.focusedPlaceholder,
+                                inputType = frame.meta.focusedType
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -613,7 +703,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun getOrCreateWebView(tab: BrowserTab): WebView {
         return webViews.getOrPut(tab.id) {
             WebView(this).apply {
@@ -621,6 +711,17 @@ class MainActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
                 )
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setOnTouchListener { v, event ->
+                    when (event.action) {
+                        android.view.MotionEvent.ACTION_DOWN,
+                        android.view.MotionEvent.ACTION_UP -> {
+                            if (!v.hasFocus()) v.requestFocus()
+                        }
+                    }
+                    false
+                }
                 applyWebViewSettings(this, tab)
                 webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(
@@ -628,8 +729,15 @@ class MainActivity : AppCompatActivity() {
                         request: WebResourceRequest
                     ): WebResourceResponse? {
                         val reqUrl = request.url.toString()
+                        val reqHost = AdBlocker.extractHost(reqUrl)
                         val pageHost = AdBlocker.extractHost(tab.url)
-                        if (AdBlocker.shouldBlockUrl(reqUrl, pageHost, prefs.adBlockEnabled, prefs.allowlistedHosts)) {
+                        val extBlocked = reqHost != null &&
+                            ExtensionEngine.extraBlockedHosts(extensionStore.list()).any {
+                                reqHost == it || reqHost.endsWith(".$it")
+                            }
+                        val blocked = extBlocked || AdBlocker.shouldBlockUrl(reqUrl, pageHost, prefs.adBlockEnabled, prefs.allowlistedHosts)
+                        recordNetworkLog(tab.id, "${if (blocked) "[BLOCKED]" else "[REQ]"} ${request.method} ${reqUrl.take(120)}")
+                        if (blocked) {
                             tab.blockedCount += 1
                             prefs.totalBlocked += 1
                             return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
@@ -670,6 +778,8 @@ class MainActivity : AppCompatActivity() {
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         tab.url = url
                         tab.blockedCount = 0
+                        tabNetworkLogs[tab.id]?.clear()
+                        tabConsoleLogs[tab.id]?.clear()
                         tabErrors.remove(tab.id)
                         if (tab.id == activeTabId) hideErrorPage()
                         setLoading(tab, true, 15)
@@ -684,6 +794,7 @@ class MainActivity : AppCompatActivity() {
                         if (!tabErrors.containsKey(tab.id)) {
                             prefs.pagesLoaded += 1
                             if (!tab.isPrivate) db.addHistory(tab.title, url)
+                            injectExtensionsIntoWebView(view, url)
                         }
                         setLoading(tab, false, 100)
                         if (tab.id == activeTabId) syncToolbar(tab)
@@ -723,6 +834,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 webChromeClient = object : WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                        val level = consoleMessage.messageLevel().name
+                        recordConsoleLog(tab.id, "[$level] ${consoleMessage.message()} (${consoleMessage.lineNumber()})")
+                        return super.onConsoleMessage(consoleMessage)
+                    }
+
                     override fun onProgressChanged(view: WebView, newProgress: Int) {
                         if (tab.id == activeTabId) {
                             setLoading(tab, newProgress < 100, newProgress)
@@ -924,6 +1041,11 @@ class MainActivity : AppCompatActivity() {
             if (recordHistory) {
                 prefs.pagesLoaded += 1
                 if (!tab.isPrivate) db.addHistory(tab.title, tab.url)
+                recordNetworkLog(
+                    tab.id,
+                    "[BLOOD] HTTP ${meta.status} · load ${meta.loadMs}ms · render ${meta.renderMs}ms · ${meta.url}"
+                )
+                injectExtensionsIntoBlood(session, meta.url)
             }
             tabErrors.remove(tab.id)
             if (tab.id == activeTabId) {
@@ -1126,6 +1248,8 @@ class MainActivity : AppCompatActivity() {
         binding.statBlocked.text = prefs.totalBlocked.toString()
         binding.statPages.text = prefs.pagesLoaded.toString()
         binding.statEngineStatus.text = if (NativeBlood.loaded) "Native" else "WebView"
+        binding.newTabSearchCard.elevation = BrowserUiKit.dp(this, 4).toFloat()
+        binding.statsRow.elevation = BrowserUiKit.dp(this, 3).toFloat()
 
         binding.speedDialGrid.removeAllViews()
         val pad = BrowserUiKit.dp(this, 6)
@@ -1139,28 +1263,39 @@ class MainActivity : AppCompatActivity() {
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
                 }
             }
-            val icon = TextView(this).apply {
-                text = item.title.take(1).uppercase()
-                textSize = 20f
-                gravity = Gravity.CENTER
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.WHITE)
-                background = BrowserUiKit.pillDrawable(item.colorHex)
-                val sz = BrowserUiKit.dp(this@MainActivity, 48)
+            val logoRes = SiteLogos.forUrl(item.url)
+            val iconFrame = FrameLayout(this).apply {
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_logo_tile)
+                elevation = BrowserUiKit.dp(this@MainActivity, 4).toFloat()
+                val sz = BrowserUiKit.dp(this@MainActivity, 54)
                 layoutParams = LinearLayout.LayoutParams(sz, sz)
+                addView(ImageView(this@MainActivity).apply {
+                    setImageResource(logoRes)
+                    if (!SiteLogos.isColoredBrandLogo(item.url)) {
+                        setColorFilter(item.colorHex)
+                    }
+                    val p = BrowserUiKit.dp(this@MainActivity, 13)
+                    setPadding(p, p, p, p)
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                })
             }
             val label = TextView(this).apply {
                 text = item.title
                 textSize = 11f
+                setTypeface(null, Typeface.BOLD)
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                setPadding(0, BrowserUiKit.dp(this@MainActivity, 6), 0, 0)
+                setPadding(0, BrowserUiKit.dp(this@MainActivity, 7), 0, 0)
                 setTextColor(
                     if (tab.isPrivate) Color.WHITE
                     else ContextCompat.getColor(this@MainActivity, R.color.text_primary)
                 )
             }
-            tile.addView(icon)
+            tile.addView(iconFrame)
             tile.addView(label)
             tile.setOnClickListener { loadInActiveTab(item.url) }
             tile.setOnLongClickListener {
@@ -1189,8 +1324,21 @@ class MainActivity : AppCompatActivity() {
                     isSearch = true
                 )
             )
+            list.addAll(db.getSuggestions(query, 7))
+        } else {
+            // Default search bar shows recently used websites first!
+            val seen = mutableSetOf<String>()
+            db.getHistory("", 8).forEach { h ->
+                if (seen.add(h.url)) list.add(PageSuggestion(h.title, h.url))
+            }
+            if (list.size < 6) {
+                db.getSpeedDial().forEach { s ->
+                    if (list.size < 6 && seen.add(s.url)) {
+                        list.add(PageSuggestion(s.title, s.url, isBookmark = true))
+                    }
+                }
+            }
         }
-        list.addAll(db.getSuggestions(query, 6))
         suggestionsAdapter.submit(list)
         binding.suggestionsList.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -1280,7 +1428,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 },
                 onReaderMode = { openReaderMode() },
-                onBloodTools = { openBloodTools() },
+                onBloodTools = { openBloodTools("Markdown") },
+                onInspectElement = { openBloodTools("Inspect") },
+                onExtensions = { openExtensionsSheet() },
+                onUploadFile = { filePickerLauncher.launch(arrayOf("*/*")) },
                 onFindInPage = {
                     binding.findBar.visibility = View.VISIBLE
                     binding.findInput.requestFocus()
@@ -1331,6 +1482,10 @@ class MainActivity : AppCompatActivity() {
                     }
                 },
                 onPrivacyShield = { showSiteSecurityDialog() },
+                onTypeInPage = {
+                    val (sx, sy) = binding.bloodViewport.currentScroll()
+                    showBloodTextInputDialog(sx + 100f, sy + 120f)
+                },
                 onSettings = {
                     SettingsSheet.show(
                         context = this,
@@ -1343,11 +1498,220 @@ class MainActivity : AppCompatActivity() {
                             }
                         },
                         onThemeChanged = { app.applyTheme(it) },
-                        onClearAllData = { clearAllBrowsingData() }
+                        onClearAllData = { clearAllBrowsingData() },
+                        onOpenExtensions = { openExtensionsSheet() }
                     )
                 }
             )
         )
+    }
+
+    private fun showPlusQuickMenu() {
+        val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.surface_bg))
+            setPadding(0, BrowserUiKit.dp(this@MainActivity, 10), 0, BrowserUiKit.dp(this@MainActivity, 20))
+        }
+        root.addView(BrowserUiKit.header(this, "Upload & Quick Add", "Attach files, open local docs, or install extensions"))
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(BrowserUiKit.dp(this@MainActivity, 16), 0, BrowserUiKit.dp(this@MainActivity, 16), 0)
+        }
+        fun addRow(iconRes: Int, title: String, sub: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = BrowserUiKit.cardDrawable(this@MainActivity)
+                elevation = BrowserUiKit.dp(this@MainActivity, 2).toFloat()
+                setPadding(BrowserUiKit.dp(this@MainActivity, 14), BrowserUiKit.dp(this@MainActivity, 12), BrowserUiKit.dp(this@MainActivity, 14), BrowserUiKit.dp(this@MainActivity, 12))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = BrowserUiKit.dp(this@MainActivity, 8) }
+                setOnClickListener { dlg.dismiss(); onClick() }
+            }
+            row.addView(ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(ContextCompat.getColor(this@MainActivity, R.color.blood_red))
+                val sz = BrowserUiKit.dp(this@MainActivity, 24)
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply { rightMargin = BrowserUiKit.dp(this@MainActivity, 14) }
+            })
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply {
+                text = title
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            })
+            col.addView(TextView(this).apply {
+                text = sub
+                textSize = 11f
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            })
+            row.addView(col)
+            list.addView(row)
+        }
+        addRow(R.drawable.ic_upload, "Upload file", "Choose photos, PDFs, or any file from your device") {
+            filePickerLauncher.launch(arrayOf("*/*"))
+        }
+        addRow(R.drawable.ic_pdf, "Open local HTML / text file", "Preview local .html, .txt, .json, or .md in a tab") {
+            localFilePicker.launch(arrayOf("text/*", "application/json", "*/*"))
+        }
+        addRow(R.drawable.ic_extension, "Install extension file", "Load a Crimson .json manifest or .user.js script") {
+            extensionFilePicker.launch(arrayOf("application/json", "text/*", "application/javascript", "*/*"))
+        }
+        addRow(R.drawable.ic_guide, "Extensions & AI Build Guide", "Manage 4 built-in extensions or copy the AI agent guide") {
+            openExtensionsSheet()
+        }
+        addRow(R.drawable.ic_inspect, "Inspect Element (DevTools)", "Pick elements, view computed CSS, console & network") {
+            openBloodTools("Inspect")
+        }
+        root.addView(list)
+        dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
+        dlg.show()
+    }
+
+    private fun openExtensionsSheet() {
+        ExtensionsSheet.show(
+            context = this,
+            store = extensionStore,
+            onUploadExtensionFile = {
+                extensionFilePicker.launch(arrayOf("application/json", "text/*", "application/javascript", "*/*"))
+            },
+            onExtensionsChanged = {
+                val tab = currentTab()
+                if (!tab.isNewTab) reloadActiveTab()
+            }
+        )
+    }
+
+    private fun injectExtensionsIntoWebView(view: WebView, url: String) {
+        val active = extensionStore.list().filter { ExtensionEngine.matchesUrl(it, url) }
+        active.forEach { ext ->
+            val script = ExtensionEngine.buildInjectionScript(ext)
+            if (script.isNotBlank()) view.evaluateJavascript(script, null)
+        }
+    }
+
+    private fun injectExtensionsIntoBlood(session: BloodEngineSession, url: String) {
+        val active = extensionStore.list().filter { ExtensionEngine.matchesUrl(it, url) }
+        if (active.isEmpty()) return
+        lifecycleScope.launch {
+            active.forEach { ext ->
+                val script = ExtensionEngine.buildInjectionScript(ext)
+                if (script.isNotBlank()) session.eval(script)
+            }
+        }
+    }
+
+    private fun recordNetworkLog(tabId: String, line: String) {
+        val list = tabNetworkLogs.getOrPut(tabId) { mutableListOf() }
+        synchronized(list) {
+            list.add(line)
+            if (list.size > 150) list.removeAt(0)
+        }
+    }
+
+    private fun recordConsoleLog(tabId: String, line: String) {
+        val list = tabConsoleLogs.getOrPut(tabId) { mutableListOf() }
+        synchronized(list) {
+            list.add(line)
+            if (list.size > 150) list.removeAt(0)
+        }
+    }
+
+    private fun startInspectPicker() {
+        val tab = currentTab()
+        if (tab.engine == EngineMode.BLOOD) {
+            inspectPickerActive = true
+            Toast.makeText(this, "Tap any element on the page to inspect it", Toast.LENGTH_LONG).show()
+        } else {
+            val wv = webViews[tab.id] ?: return
+            val js = """
+                (function(){
+                  if(window.__crimsonInspectOn) return 'already active';
+                  window.__crimsonInspectOn = true;
+                  var box = document.createElement('div');
+                  box.id='__crimson_inspect_box';
+                  box.style.cssText='position:fixed;pointer-events:none;border:2px solid #ff4d6a;background:rgba(255,77,106,0.16);z-index:2147483647;display:none;transition:all 80ms;';
+                  document.documentElement.appendChild(box);
+                  function handler(e){
+                    e.preventDefault(); e.stopPropagation();
+                    var el = e.target;
+                    var r = el.getBoundingClientRect();
+                    box.style.display='block';
+                    box.style.left=r.left+'px'; box.style.top=r.top+'px';
+                    box.style.width=r.width+'px'; box.style.height=r.height+'px';
+                    var cs = getComputedStyle(el);
+                    var info = '<' + el.tagName.toLowerCase() + (el.id?'#'+el.id:'') + (el.className && typeof el.className==='string'?'.'+el.className.trim().split(/\s+/).slice(0,3).join('.'):'') + '>\n' +
+                      'Box: ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' @ (' + Math.round(r.x) + ',' + Math.round(r.y) + ')\n' +
+                      'Display: ' + cs.display + ' | Position: ' + cs.position + '\n' +
+                      'Color: ' + cs.color + ' | BG: ' + cs.backgroundColor + '\n' +
+                      'Font: ' + cs.fontSize + ' ' + cs.fontFamily.split(',')[0] + '\n' +
+                      'Padding: ' + cs.padding + ' | Margin: ' + cs.margin;
+                    console.log('INSPECT:\n' + info);
+                    alert(info);
+                    document.removeEventListener('click', handler, true);
+                    window.__crimsonInspectOn = false;
+                    setTimeout(function(){ box.remove(); }, 1800);
+                  }
+                  document.addEventListener('click', handler, true);
+                  return 'Inspect picker active — tap any element';
+                })();
+            """.trimIndent()
+            wv.evaluateJavascript(js) {
+                Toast.makeText(this, "Tap any element on the page to inspect it", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showInspectResultDialog(rawJson: String) {
+        val text = try {
+            val o = org.json.JSONObject(rawJson)
+            if (!o.optBoolean("found", false)) "No element found at tapped position."
+            else buildString {
+                append("<${o.optString("tag")}")
+                if (o.optString("id").isNotBlank()) append("#${o.optString("id")}")
+                if (o.optString("class").isNotBlank()) append(".${o.optString("class").replace(" ", ".")}")
+                append(">\n\n")
+                val r = o.optJSONObject("rect")
+                if (r != null) {
+                    append("Box: ${r.optDouble("w").toInt()}×${r.optDouble("h").toInt()} @ (${r.optDouble("x").toInt()}, ${r.optDouble("y").toInt()})\n")
+                }
+                append("Editable: ${o.optBoolean("editable")}\n")
+                val attrs = o.optJSONArray("attrs")
+                if (attrs != null && attrs.length() > 0) {
+                    append("\nAttributes:\n")
+                    for (i in 0 until attrs.length()) {
+                        val a = attrs.optJSONObject(i) ?: continue
+                        append("  ${a.optString("name")}=\"${a.optString("value")}\"\n")
+                    }
+                }
+                if (o.optString("text").isNotBlank()) {
+                    append("\nText:\n${o.optString("text")}")
+                }
+            }
+        } catch (_: Exception) {
+            rawJson
+        }
+        val tv = TextView(this).apply {
+            this.text = text
+            typeface = Typeface.MONOSPACE
+            textSize = 12f
+            setTextIsSelectable(true)
+            setPadding(BrowserUiKit.dp(this@MainActivity, 18), BrowserUiKit.dp(this@MainActivity, 12), BrowserUiKit.dp(this@MainActivity, 18), BrowserUiKit.dp(this@MainActivity, 12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Inspect Element")
+            .setView(android.widget.ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("Copy") { _, _ -> ShareUtil.copyToClipboard(this, "inspect", text) }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun openReaderMode() {
@@ -1370,7 +1734,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openBloodTools() {
+    private fun openBloodTools(initialTab: String = "Inspect") {
         val tab = currentTab()
         if (tab.isNewTab) {
             Toast.makeText(this, "Open a web page first", Toast.LENGTH_SHORT).show()
@@ -1382,6 +1746,33 @@ class MainActivity : AppCompatActivity() {
             scope = lifecycleScope,
             pageTitle = tab.title,
             pageUrl = tab.url,
+            initialTab = initialTab,
+            onStartInspectPicker = { startInspectPicker() },
+            onInspectSummary = {
+                if (session != null) {
+                    val info = session.inspectAt(180f, 180f).data
+                    buildString {
+                        append("Engine: Blood Native (arm64)\n")
+                        append("Last load: ${session.lastLoadMs} ms · Render: ${session.lastRenderMs} ms\n")
+                        append("Tip: Tap \"Pick Element on Page\" to inspect any exact element.\n\n")
+                        append(info)
+                    }
+                } else {
+                    evalWebViewJs(
+                        tab,
+                        "(function(){var el=document.activeElement||document.body;var r=el.getBoundingClientRect();var cs=getComputedStyle(el);return 'Active: <'+el.tagName.toLowerCase()+'>\\nNodes: '+document.querySelectorAll('*').length+'\\nSize: '+Math.round(r.width)+'x'+Math.round(r.height)+'\\nFont: '+cs.fontSize+' '+cs.fontFamily.split(',')[0]+'\\nColor: '+cs.color+' | BG: '+cs.backgroundColor;})()"
+                    ).trim('"').replace("\\n", "\n")
+                }
+            },
+            onConsoleLogs = {
+                tabConsoleLogs[tab.id]?.joinToString("\n").orEmpty()
+            },
+            onNetworkLogs = {
+                val logs = tabNetworkLogs[tab.id]?.joinToString("\n").orEmpty()
+                if (session != null) {
+                    "Blood Timing: load ${session.lastLoadMs} ms · render ${session.lastRenderMs} ms\n\n$logs"
+                } else logs
+            },
             onMarkdown = { session?.markdown(false)?.data ?: extractTextFromWebView(tab) },
             onHtml = { session?.html()?.data ?: evalWebViewJs(tab, "document.documentElement.outerHTML") },
             onLinks = { session?.links()?.data ?: evalWebViewJs(tab, "JSON.stringify([...document.links].map(a=>({text:a.innerText,url:a.href})))") },
@@ -1558,28 +1949,130 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showBloodTextInputDialog(cssX: Float, cssY: Float) {
+    private fun showBloodTextInputDialog(
+        cssX: Float,
+        cssY: Float,
+        initialValue: String = "",
+        placeholder: String = "",
+        inputType: String = "text"
+    ) {
         val tab = currentTab()
-        val session = bloodSessions[tab.id] ?: return
-        val input = EditText(this).apply { hint = "Type into focused/tapped field" }
-        AlertDialog.Builder(this)
-            .setTitle("Input text")
-            .setView(input)
-            .setPositiveButton("Type") { _, _ ->
-                lifecycleScope.launch {
-                    session.typeAt(cssX, cssY, input.text.toString())
-                    renderBloodFrame(tab, session)
-                }
+        val session = bloodSessions[tab.id] ?: run {
+            Toast.makeText(this, "Open a page in Blood mode first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dlg = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.surface_bg))
+            setPadding(
+                BrowserUiKit.dp(this@MainActivity, 16),
+                BrowserUiKit.dp(this@MainActivity, 12),
+                BrowserUiKit.dp(this@MainActivity, 16),
+                BrowserUiKit.dp(this@MainActivity, 16)
+            )
+        }
+        root.addView(TextView(this).apply {
+            text = if (inputType == "password") "Password field" else if (inputType == "search") "Search field" else "Type into page field"
+            textSize = 14f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            setPadding(0, 0, 0, BrowserUiKit.dp(this@MainActivity, 8))
+        })
+        val input = EditText(this).apply {
+            hint = placeholder.ifBlank { "Type text here…" }
+            setText(initialValue)
+            setSelection(text.length)
+            background = BrowserUiKit.cardDrawable(this@MainActivity)
+            setPadding(
+                BrowserUiKit.dp(this@MainActivity, 14),
+                BrowserUiKit.dp(this@MainActivity, 12),
+                BrowserUiKit.dp(this@MainActivity, 14),
+                BrowserUiKit.dp(this@MainActivity, 12)
+            )
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(this@MainActivity, R.color.text_secondary))
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_GO
+            this.inputType = when (inputType.lowercase()) {
+                "password" -> android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                "email" -> android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                "number" -> android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                "url" -> android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                else -> android.text.InputType.TYPE_CLASS_TEXT
             }
-            .setNeutralButton("Type + Enter") { _, _ ->
-                lifecycleScope.launch {
-                    session.typeAt(cssX, cssY, input.text.toString())
-                    session.press("Enter")
-                    renderBloodFrame(tab, session)
-                }
+        }
+        fun submitText(pressEnter: Boolean) {
+            val txt = input.text.toString()
+            dlg.dismiss()
+            setLoading(tab, true, 40)
+            navJob?.cancel()
+            navJob = lifecycleScope.launch {
+                val frame = session.typeRender(
+                    text = txt,
+                    cssX = cssX,
+                    cssY = cssY,
+                    clear = initialValue.isNotBlank(),
+                    submit = pressEnter
+                )
+                applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
+        input.setOnEditorActionListener { _, actionId, event ->
+            if (actionId == EditorInfo.IME_ACTION_GO ||
+                actionId == EditorInfo.IME_ACTION_SEARCH ||
+                (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
+            ) {
+                submitText(pressEnter = true)
+                true
+            } else false
+        }
+        root.addView(input)
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, BrowserUiKit.dp(this@MainActivity, 12), 0, 0)
+        }
+        btnRow.addView(BrowserUiKit.actionChip(this, "Paste") {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (clip.isNotEmpty()) {
+                input.setText(clip)
+                input.setSelection(clip.length)
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                BrowserUiKit.dp(this@MainActivity, 42)
+            ).apply { rightMargin = BrowserUiKit.dp(this@MainActivity, 8) }
+        })
+        btnRow.addView(BrowserUiKit.actionChip(this, "Type") { submitText(pressEnter = false) }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                BrowserUiKit.dp(this@MainActivity, 42)
+            ).apply { rightMargin = BrowserUiKit.dp(this@MainActivity, 8) }
+        })
+        btnRow.addView(com.google.android.material.button.MaterialButton(this).apply {
+            text = "Go ↵"
+            isAllCaps = false
+            cornerRadius = BrowserUiKit.dp(this@MainActivity, 12)
+            setBackgroundColor(ContextCompat.getColor(this@MainActivity, R.color.blood_red))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                BrowserUiKit.dp(this@MainActivity, 42)
+            )
+            setOnClickListener { submitText(pressEnter = true) }
+        })
+        root.addView(btnRow)
+        dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dlg.show()
+        input.postDelayed({
+            input.requestFocus()
+            showKeyboard(input)
+        }, 80)
     }
 
     private fun showAddShortcutDialog() {
@@ -1660,44 +2153,77 @@ class MainActivity : AppCompatActivity() {
             notifyDataSetChanged()
         }
 
-        class VH(val view: LinearLayout, val title: TextView, val sub: TextView) : RecyclerView.ViewHolder(view)
+        class VH(val view: LinearLayout, val icon: ImageView, val title: TextView, val sub: TextView) :
+            RecyclerView.ViewHolder(view)
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
             val ctx = parent.context
             val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(BrowserUiKit.dp(ctx, 16), BrowserUiKit.dp(ctx, 10), BrowserUiKit.dp(ctx, 16), BrowserUiKit.dp(ctx, 10))
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(
+                    BrowserUiKit.dp(ctx, 14),
+                    BrowserUiKit.dp(ctx, 10),
+                    BrowserUiKit.dp(ctx, 14),
+                    BrowserUiKit.dp(ctx, 10)
+                )
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             }
+            val icon = ImageView(ctx).apply {
+                val sz = BrowserUiKit.dp(ctx, 34)
+                val p = BrowserUiKit.dp(ctx, 7)
+                setPadding(p, p, p, p)
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_logo_tile)
+                layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                    rightMargin = BrowserUiKit.dp(ctx, 12)
+                }
+            }
+            val col = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
             val t = TextView(ctx).apply {
                 textSize = 14f
+                setTypeface(null, Typeface.BOLD)
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
             }
             val s = TextView(ctx).apply {
                 textSize = 11f
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
             }
-            row.addView(t)
-            row.addView(s)
-            return VH(row, t, s)
+            col.addView(t)
+            col.addView(s)
+            row.addView(icon)
+            row.addView(col)
+            return VH(row, icon, t, s)
         }
 
         override fun getItemCount(): Int = items.size
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val item = items[position]
-            val prefix = when {
-                item.isSearch -> "⌕ "
-                item.isBookmark -> "★ "
-                else -> "↺ "
+            val ctx = holder.view.context
+            if (item.isSearch) {
+                holder.icon.setImageResource(R.drawable.ic_search)
+                holder.icon.setColorFilter(ContextCompat.getColor(ctx, R.color.blood_red))
+            } else {
+                val logo = SiteLogos.forUrl(item.url)
+                holder.icon.setImageResource(logo)
+                if (SiteLogos.isColoredBrandLogo(item.url)) {
+                    holder.icon.clearColorFilter()
+                } else {
+                    holder.icon.setColorFilter(ContextCompat.getColor(ctx, R.color.text_secondary))
+                }
             }
-            holder.title.text = prefix + item.title
-            holder.sub.text = item.url
+            holder.title.text = item.title
+            holder.sub.text = if (item.isSearch) "Search with default engine" else SiteLogos.extractHost(item.url)
             holder.view.setOnClickListener { onClick(item) }
         }
     }

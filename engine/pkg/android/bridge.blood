@@ -124,7 +124,22 @@ priv fn run_loop(mut page: web.Page) needs { std.sys.Stdio } {
     }
 }
 
-pub fn page_meta(page: web.Page, ok: bool, data: str = "", error: str = "", error_kind: str = "", render_w: u32 = 0, render_h: u32 = 0, match_count: u64 = 0) -> PageMeta {
+priv fn is_editable_element(page: web.Page, n: base.NodeId) -> (bool, str, str, str, str) {
+    if !n.is_some() || n.ix >= page.host.doc.nodes.len() { return (false, "", "", "", "") }
+    if !(page.host.doc.at(n).kind is .Element) { return (false, "", "", "", "") }
+    let tag_raw = base.own(page.host.doc.atoms.text(page.host.doc.at(n).name))
+    let tag = std.text.ascii_lower_str(tag_raw)
+    let itype = std.text.ascii_lower_str(web.Element_get_attribute(page.host.doc, n, "type") ?? "text")
+    let ph = web.Element_get_attribute(page.host.doc, n, "placeholder") ?? ""
+    let val = web.Element_get_attribute(page.host.doc, n, "value") ?? ""
+    let ce = std.text.ascii_lower_str(web.Element_get_attribute(page.host.doc, n, "contenteditable") ?? "")
+    let role = std.text.ascii_lower_str(web.Element_get_attribute(page.host.doc, n, "role") ?? "")
+    let non_text = itype == "checkbox" || itype == "radio" || itype == "button" || itype == "submit" || itype == "reset" || itype == "image" || itype == "hidden" || itype == "file" || itype == "range" || itype == "color"
+    let editable = (tag == "input" && !non_text) || tag == "textarea" || ce == "true" || ce == "" && web.Element_has_attribute(page.host.doc, n, "contenteditable") || role == "textbox" || role == "searchbox" || role == "combobox"
+    (editable, tag, itype, val, ph)
+}
+
+pub fn page_meta(page: web.Page, ok: bool, data: str = "", error: str = "", error_kind: str = "", render_w: u32 = 0, render_h: u32 = 0, match_count: u64 = 0, load_ms: u64 = 0, render_ms: u64 = 0) -> PageMeta {
     let loaded = page.loaded()
     let (hist, at) = page.host.page_history(page.top)
     let hlen = hist.len()
@@ -133,6 +148,8 @@ pub fn page_meta(page: web.Page, ok: bool, data: str = "", error: str = "", erro
     let notes: Vec<str> = []
     let max_notes = std.num.min(page.host.notes.len(), 20)
     for i in 0..max_notes { notes.push(page.host.notes[i].clone()) }
+    let focused_node = page.host.html_api.focused.get(page.host.at) ?? base.NO_NODE
+    let (f_edit, f_tag, f_type, f_val, f_ph) = is_editable_element(page, focused_node)
     PageMeta {
         ok
         url: loaded.url.clone()
@@ -159,6 +176,13 @@ pub fn page_meta(page: web.Page, ok: bool, data: str = "", error: str = "", erro
         error_kind: base.own(error_kind)
         notes: move notes
         match_count
+        focused_editable: f_edit
+        focused_tag: f_tag
+        focused_type: f_type
+        focused_value: f_val
+        focused_placeholder: f_ph
+        load_ms
+        render_ms
     }
 }
 
@@ -218,26 +242,95 @@ priv fn count_occurrences(haystack: str, needle: str) -> u64 {
     count
 }
 
-priv fn render_frame_reply(mut page: web.Page, scroll_x: f32, scroll_y: f32, full_page: bool, transparent: bool) -> str needs { std.sys.Stdio } {
-    if page.loaded().status >= 400 {
-        return std.json.encode(page_meta(page, true))
+priv fn json_esc(s: str) -> str {
+    let out = ""
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push("\\\"")
+            '\\' => out.push("\\\\")
+            '\n' => out.push("\\n")
+            '\r' => out.push("\\r")
+            '\t' => out.push("\\t")
+            c => out.push_scalar(c)
+        }
     }
+    out
+}
+
+priv fn inspect_node_json(mut page: web.Page, x: f32, y: f32) -> str {
+    page.host.ensure_style()
+    page.host.ensure_layout()
+    let hit = web.hit_test(mut page.host, x, y)
+    let target = if hit.is_some() { hit } else { page.host.html_api.focused.get(page.host.at) ?? base.NO_NODE }
+    if !target.is_some() || target.ix >= page.host.doc.nodes.len() {
+        return "{\"found\":false}"
+    }
+    let node = target
+    while node.is_some() && node.ix < page.host.doc.nodes.len() && !(page.host.doc.at(node).kind is .Element) {
+        node = page.host.doc.at(node).parent
+    }
+    if !node.is_some() || node.ix >= page.host.doc.nodes.len() {
+        return "{\"found\":false}"
+    }
+    let tag_raw = base.own(page.host.doc.atoms.text(page.host.doc.at(node).name))
+    let tag = std.text.ascii_lower_str(tag_raw)
+    let id_val = web.Element_get_attribute(page.host.doc, node, "id") ?? ""
+    let cls_val = web.Element_get_attribute(page.host.doc, node, "class") ?? ""
+    let rect_x: f32 = 0.0
+    let rect_y: f32 = 0.0
+    let rect_w: f32 = 0.0
+    let rect_h: f32 = 0.0
+    if node.ix < page.host.view.tree.of_node.len() {
+        let b = page.host.view.tree.of_node[node.ix]
+        if b != layout.NONE && b.to_u64() < page.host.view.tree.boxes.len() {
+            let r = page.host.view.tree.page_rect(b)
+            rect_x = r.x; rect_y = r.y; rect_w = r.w; rect_h = r.h
+        }
+    }
+    let attrs_json = "["
+    let names = web.Element_get_attribute_names(page.host.doc, node)
+    let count = std.num.min(names.len(), 20)
+    for i in 0..count {
+        if i > 0 { attrs_json.push(",") }
+        let k = names[i].clone()
+        let v = web.Element_get_attribute(page.host.doc, node, k) ?? ""
+        attrs_json.push("{\"name\":\"${json_esc(k)}\",\"value\":\"${json_esc(v)}\"}")
+    }
+    attrs_json.push("]")
+    let (editable, _, itype, _, ph) = is_editable_element(page, node)
+    let text_preview = ""
+    let child = page.host.doc.at(node).first
+    if child.is_some() && child.ix < page.host.doc.nodes.len() && page.host.doc.at(child).kind is .Text {
+        let raw = page.host.doc.at(child).text.clone()
+        let end = std.num.min(raw.len(), 180)
+        text_preview = base.own(raw[0..raw.floor_char_boundary(end)])
+    }
+    "{\"found\":true,\"tag\":\"${json_esc(tag)}\",\"id\":\"${json_esc(id_val)}\",\"class\":\"${json_esc(cls_val)}\",\"editable\":$editable,\"type\":\"${json_esc(itype)}\",\"placeholder\":\"${json_esc(ph)}\",\"rect\":{\"x\":$rect_x,\"y\":$rect_y,\"w\":$rect_w,\"h\":$rect_h},\"text\":\"${json_esc(text_preview)}\",\"attrs\":$attrs_json}"
+}
+
+priv fn render_frame_reply(mut page: web.Page, scroll_x: f32, scroll_y: f32, full_page: bool, transparent: bool, load_ms: u64 = 0) -> str needs { std.sys.Stdio } {
+    if page.loaded().status >= 400 {
+        return std.json.encode(page_meta(page, true, "", "", "", 0, 0, 0, load_ms, 0))
+    }
+    let t0 = std.perf.now_ns()
     page.host.view.scroll.x = std.f32.max(0.0, scroll_x)
     page.host.view.scroll.y = std.f32.max(0.0, scroll_y)
     let shot = web.ShotOptions { full_page, transparent }
     let bmp = page.screenshot(shot) catch {
         web.LoadError { kind, message } => {
-            return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+            return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind), 0, 0, 0, load_ms, 0))
         }
     }
     let _ = write_pixels_frame(bmp.w, bmp.h, bmp.px)
-    std.json.encode(page_meta(page, true, "", "", "", bmp.w, bmp.h))
+    let render_ms = (std.perf.now_ns() - t0) / 1_000_000
+    std.json.encode(page_meta(page, true, "", "", "", bmp.w, bmp.h, 0, load_ms, render_ms))
 }
 
 priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.Stdio } {
     match cmd.cmd {
         "goto" | "goto_render" => {
-            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 25_000 }
+            let t0 = std.perf.now_ns()
+            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 20_000 }
             let loaded = page.goto_timed(cmd.url, timeout) catch {
                 web.LoadError { kind, message } => {
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
@@ -248,12 +341,13 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                 page.wait(wait_mode(cmd.wait), timeout) catch {
                     web.LoadError { message, .. } => page.host.note(message)
                 }
-                page.host.layout_for("output")
             }
+            let load_ms = (std.perf.now_ns() - t0) / 1_000_000
             if cmd.cmd == "goto_render" {
-                render_frame_reply(mut page, 0.0, 0.0, cmd.full_page, cmd.transparent)
+                render_frame_reply(mut page, 0.0, 0.0, cmd.full_page, cmd.transparent, load_ms)
             } else {
-                std.json.encode(page_meta(page, true))
+                page.host.layout_for("output")
+                std.json.encode(page_meta(page, true, "", "", "", 0, 0, 0, load_ms, 0))
             }
         }
         "set_content" => {
@@ -267,7 +361,8 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             if url.is_empty() || url == "about:blank" {
                 return std.json.encode(page_meta(page, true))
             }
-            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 25_000 }
+            let t0 = std.perf.now_ns()
+            let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 20_000 }
             let _ = page.goto_timed(url, timeout) catch {
                 web.LoadError { kind, message } => {
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
@@ -277,22 +372,23 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                 page.wait(wait_mode(cmd.wait), timeout) catch {
                     web.LoadError { message, .. } => page.host.note(message)
                 }
-                page.host.layout_for("output")
             }
+            let load_ms = (std.perf.now_ns() - t0) / 1_000_000
             if cmd.cmd == "reload_render" {
-                render_frame_reply(mut page, cmd.scroll_x, cmd.scroll_y, cmd.full_page, cmd.transparent)
+                render_frame_reply(mut page, cmd.scroll_x, cmd.scroll_y, cmd.full_page, cmd.transparent, load_ms)
             } else {
-                std.json.encode(page_meta(page, true))
+                page.host.layout_for("output")
+                std.json.encode(page_meta(page, true, "", "", "", 0, 0, 0, load_ms, 0))
             }
         }
         "back" | "back_render" => {
             page.host.travel(page.top, -1)
             page.make_journeys()
             page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
-            page.host.layout_for("output")
             if cmd.cmd == "back_render" {
                 render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
             } else {
+                page.host.layout_for("output")
                 std.json.encode(page_meta(page, true))
             }
         }
@@ -300,10 +396,10 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             page.host.travel(page.top, 1)
             page.make_journeys()
             page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
-            page.host.layout_for("output")
             if cmd.cmd == "forward_render" {
                 render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
             } else {
+                page.host.layout_for("output")
                 std.json.encode(page_meta(page, true))
             }
         }
@@ -346,14 +442,14 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                 }
             }
-            let _ = page.pump(web.deadline_in(200))
+            let _ = page.pump(web.deadline_in(150))
             if !(page.host.view.phase is .Complete | .Failed) {
                 page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             }
-            page.host.layout_for("output")
             if cmd.cmd == "tap_render" {
                 render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
             } else {
+                page.host.layout_for("output")
                 std.json.encode(page_meta(page, true))
             }
         }
@@ -374,15 +470,40 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             }
             std.json.encode(page_meta(page, true))
         }
-        "type" => {
+        "type" | "type_render" => {
+            if cmd.clear {
+                page.press("Control+a") catch { web.LoadError { .. } => {} }
+                page.press("Backspace") catch { web.LoadError { .. } => {} }
+            }
             if cmd.x >= 0.0 && cmd.y >= 0.0 {
                 page.type_at(cmd.x, cmd.y, cmd.text) catch {
                     web.LoadError { kind, message } => {
                         return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                     }
                 }
+            } else if !cmd.text.is_empty() {
+                let _ = page.evaluate("(function(v){var e=document.activeElement;if(!e)return false;if('value' in e){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}return false;})(\"${json_esc(cmd.text)}\")") catch {
+                    web.ScriptError { .. } => ""
+                }
             }
-            std.json.encode(page_meta(page, true))
+            if cmd.submit {
+                page.press("Enter") catch {
+                    web.LoadError { .. } => {}
+                }
+                let _ = page.pump(web.deadline_in(250))
+                if !(page.host.view.phase is .Complete | .Failed) {
+                    page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+                }
+            }
+            if cmd.cmd == "type_render" {
+                render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
+        }
+        "inspect_at" => {
+            let info = inspect_node_json(mut page, cmd.x, cmd.y)
+            std.json.encode(page_meta(page, true, info))
         }
         "press" => {
             page.press(cmd.key) catch {
@@ -390,9 +511,9 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                 }
             }
-            let _ = page.pump(web.deadline_in(300))
+            let _ = page.pump(web.deadline_in(250))
             if !(page.host.view.phase is .Complete | .Failed) {
-                page.wait(.Settled, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+                page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             }
             page.host.layout_for("output")
             std.json.encode(page_meta(page, true))

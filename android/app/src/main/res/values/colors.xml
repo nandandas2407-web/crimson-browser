@@ -3,15 +3,19 @@
     <color name="blood_red">#C81E3A</color>
     <color name="blood_red_dark">#8F142B</color>
     <color name="blood_red_soft">#FFE4E8</color>
-    <color name="surface_bg">#FBF9F8</color>
+    <color name="hero_glow">#26C81E3A</color>
+    <color name="surface_bg">#F7F3F4</color>
     <color name="surface_card">#FFFFFF</color>
+    <color name="surface_card_top">#FFFFFF</color>
+    <color name="surface_card_bottom">#FBF6F7</color>
     <color name="surface_bar">#FFFFFF</color>
-    <color name="surface_omnibox">#F2EFF0</color>
-    <color name="surface_private">#13111E</color>
-    <color name="surface_private_bar">#1E1B2E</color>
+    <color name="surface_omnibox">#F1ECED</color>
+    <color name="surface_private">#120E20</color>
+    <color name="surface_private_bar">#1B1530</color>
     <color name="text_primary">#0F172A</color>
-    <color name="text_secondary">#64748B</color>
-    <color name="divider">#E5E0E1</color>
+    <color name="text_secondary">#5B6577</color>
+    <color name="divider">#E4DBDD</color>
+    <color name="card_rim">#DFD3D6</color>
     <color name="secure_green">#15803D</color>
     <color name="warn_amber">#D97706</color>
 </resources>

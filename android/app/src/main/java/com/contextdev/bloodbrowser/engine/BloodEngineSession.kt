@@ -39,7 +39,14 @@ data class BloodPageMeta(
     val error: String = "",
     val errorKind: String = "",
     val notes: List<String> = emptyList(),
-    val matchCount: Long = 0
+    val matchCount: Long = 0,
+    val focusedEditable: Boolean = false,
+    val focusedTag: String = "",
+    val focusedType: String = "",
+    val focusedValue: String = "",
+    val focusedPlaceholder: String = "",
+    val loadMs: Long = 0,
+    val renderMs: Long = 0
 )
 
 data class BloodRenderResult(
@@ -245,8 +252,10 @@ class BloodEngineSession(
                         if (len < 8) return WorkerResponse(BloodPageMeta(ok = false, error = "short pixel frame"))
                         pw = inp.readInt()
                         ph = inp.readInt()
-                        val buf = ByteArray(len - 8)
-                        inp.readFully(buf)
+                        val need = len - 8
+                        val existing = reusablePixels
+                        val buf = if (existing != null && existing.size >= need) existing else ByteArray(need).also { reusablePixels = it }
+                        inp.readFully(buf, 0, need)
                         px = buf
                     }
                     else -> {
@@ -272,8 +281,15 @@ class BloodEngineSession(
     private fun exec(cmd: JSONObject): BloodPageMeta = execRaw(cmd).meta
 
     private var reusableBitmap: Bitmap? = null
+    private var reusablePixels: ByteArray? = null
+    @Volatile var lastLoadMs: Long = 0
+        private set
+    @Volatile var lastRenderMs: Long = 0
+        private set
 
     private fun decodeRenderResult(res: WorkerResponse): BloodRenderResult {
+        if (res.meta.loadMs > 0) lastLoadMs = res.meta.loadMs
+        if (res.meta.renderMs > 0) lastRenderMs = res.meta.renderMs
         val px = res.pixelBytes
         if (!res.meta.ok || res.meta.status in 400..599 || px == null || res.pixelW <= 0 || res.pixelH <= 0) {
             return BloodRenderResult(res.meta, null)
@@ -288,6 +304,31 @@ class BloodEngineSession(
         }
         bmp.copyPixelsFromBuffer(ByteBuffer.wrap(px, 0, expected))
         return BloodRenderResult(res.meta, bmp)
+    }
+
+    suspend fun typeRender(
+        text: String,
+        cssX: Float = -1f,
+        cssY: Float = -1f,
+        clear: Boolean = true,
+        submit: Boolean = false
+    ): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply {
+            put("cmd", "type_render")
+            put("x", cssX.toDouble())
+            put("y", cssY.toDouble())
+            put("text", text)
+            put("clear", clear)
+            put("submit", submit)
+        }))
+    }
+
+    suspend fun inspectAt(cssX: Float, cssY: Float): BloodPageMeta = withContext(Dispatchers.IO) {
+        exec(JSONObject().apply {
+            put("cmd", "inspect_at")
+            put("x", cssX.toDouble())
+            put("y", cssY.toDouble())
+        })
     }
 
     suspend fun goto(url: String, wait: String = "load"): BloodPageMeta = withContext(Dispatchers.IO) {
@@ -517,6 +558,7 @@ class BloodEngineSession(
         stderrThread = null
         reusableBitmap?.let { if (!it.isRecycled) it.recycle() }
         reusableBitmap = null
+        reusablePixels = null
     }
 
     fun close() = synchronized(lock) {
@@ -566,7 +608,14 @@ class BloodEngineSession(
                 error = o.optString("error", ""),
                 errorKind = o.optString("error_kind", ""),
                 notes = notes,
-                matchCount = o.optLong("match_count", 0)
+                matchCount = o.optLong("match_count", 0),
+                focusedEditable = o.optBoolean("focused_editable", false),
+                focusedTag = o.optString("focused_tag", ""),
+                focusedType = o.optString("focused_type", ""),
+                focusedValue = o.optString("focused_value", ""),
+                focusedPlaceholder = o.optString("focused_placeholder", ""),
+                loadMs = o.optLong("load_ms", 0),
+                renderMs = o.optLong("render_ms", 0)
             )
         } catch (e: Exception) {
             BloodPageMeta(ok = false, error = e.message ?: "invalid JSON from engine")
