@@ -74,6 +74,10 @@ class BloodEngineSession(
     private var viewportH: Float,
     private var scale: Float
 ) {
+    companion object {
+        private val cachedBlockHosts: JSONArray by lazy { JSONArray(AdBlocker.blockedHosts) }
+    }
+
     private val lock = Any()
     private var process: Process? = null
     private var tx: DataOutputStream? = null
@@ -85,6 +89,10 @@ class BloodEngineSession(
         private set
 
     val isAvailable: Boolean get() = NativeBlood.loaded
+
+    suspend fun prewarm() = withContext(Dispatchers.IO) {
+        if (isAvailable) ensureProcess()
+    }
 
     fun getLastStderr(): String = synchronized(stderrLock) { stderrBuf.toString().trim() }
 
@@ -159,7 +167,7 @@ class BloodEngineSession(
             put("insecure", prefs.allowInsecureTls)
             put("dnt", prefs.doNotTrack)
             if (prefs.adBlockEnabled) {
-                put("block_hosts", JSONArray(AdBlocker.blockedHosts))
+                put("block_hosts", cachedBlockHosts)
             }
         }
         return try {
@@ -183,8 +191,8 @@ class BloodEngineSession(
                 start()
             }
             process = started
-            tx = DataOutputStream(BufferedOutputStream(started.outputStream))
-            rx = DataInputStream(BufferedInputStream(started.inputStream))
+            tx = DataOutputStream(BufferedOutputStream(started.outputStream, 64 * 1024))
+            rx = DataInputStream(BufferedInputStream(started.inputStream, 256 * 1024))
             true
         } catch (t: Throwable) {
             appendStderr("spawn failed: ${t.message}")
@@ -263,13 +271,41 @@ class BloodEngineSession(
 
     private fun exec(cmd: JSONObject): BloodPageMeta = execRaw(cmd).meta
 
-    suspend fun goto(url: String, wait: String = "settled"): BloodPageMeta = withContext(Dispatchers.IO) {
+    private var reusableBitmap: Bitmap? = null
+
+    private fun decodeRenderResult(res: WorkerResponse): BloodRenderResult {
+        val px = res.pixelBytes
+        if (!res.meta.ok || res.meta.status in 400..599 || px == null || res.pixelW <= 0 || res.pixelH <= 0) {
+            return BloodRenderResult(res.meta, null)
+        }
+        val expected = res.pixelW * res.pixelH * 4
+        if (px.size < expected) return BloodRenderResult(res.meta, null)
+        val existing = reusableBitmap
+        val bmp = if (existing != null && !existing.isRecycled && existing.width == res.pixelW && existing.height == res.pixelH) {
+            existing
+        } else {
+            Bitmap.createBitmap(res.pixelW, res.pixelH, Bitmap.Config.ARGB_8888).also { reusableBitmap = it }
+        }
+        bmp.copyPixelsFromBuffer(ByteBuffer.wrap(px, 0, expected))
+        return BloodRenderResult(res.meta, bmp)
+    }
+
+    suspend fun goto(url: String, wait: String = "load"): BloodPageMeta = withContext(Dispatchers.IO) {
         exec(JSONObject().apply {
             put("cmd", "goto")
             put("url", url)
             put("wait", wait)
-            put("timeout_ms", 25000)
+            put("timeout_ms", 20000)
         })
+    }
+
+    suspend fun gotoRender(url: String, wait: String = "load"): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply {
+            put("cmd", "goto_render")
+            put("url", url)
+            put("wait", wait)
+            put("timeout_ms", 20000)
+        }))
     }
 
     suspend fun setContent(html: String, url: String = "about:blank"): BloodPageMeta = withContext(Dispatchers.IO) {
@@ -280,16 +316,37 @@ class BloodEngineSession(
         })
     }
 
-    suspend fun reload(): BloodPageMeta = withContext(Dispatchers.IO) {
-        exec(JSONObject().apply { put("cmd", "reload") })
+    suspend fun reload(wait: String = "load"): BloodPageMeta = withContext(Dispatchers.IO) {
+        exec(JSONObject().apply {
+            put("cmd", "reload")
+            put("wait", wait)
+        })
     }
+
+    suspend fun reloadRender(scrollX: Float = 0f, scrollY: Float = 0f, wait: String = "load"): BloodRenderResult =
+        withContext(Dispatchers.IO) {
+            decodeRenderResult(execRaw(JSONObject().apply {
+                put("cmd", "reload_render")
+                put("wait", wait)
+                put("scroll_x", scrollX.toDouble())
+                put("scroll_y", scrollY.toDouble())
+            }))
+        }
 
     suspend fun back(): BloodPageMeta = withContext(Dispatchers.IO) {
         exec(JSONObject().apply { put("cmd", "back") })
     }
 
+    suspend fun backRender(): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply { put("cmd", "back_render") }))
+    }
+
     suspend fun forward(): BloodPageMeta = withContext(Dispatchers.IO) {
         exec(JSONObject().apply { put("cmd", "forward") })
+    }
+
+    suspend fun forwardRender(): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply { put("cmd", "forward_render") }))
     }
 
     suspend fun stop(): BloodPageMeta = withContext(Dispatchers.IO) {
@@ -327,21 +384,12 @@ class BloodEngineSession(
 
     suspend fun render(scrollX: Float, scrollY: Float, fullPage: Boolean = false): BloodRenderResult =
         withContext(Dispatchers.IO) {
-            val res = execRaw(JSONObject().apply {
+            decodeRenderResult(execRaw(JSONObject().apply {
                 put("cmd", "render")
                 put("scroll_x", scrollX.toDouble())
                 put("scroll_y", scrollY.toDouble())
                 put("full_page", fullPage)
-            })
-            val px = res.pixelBytes
-            if (!res.meta.ok || px == null || res.pixelW <= 0 || res.pixelH <= 0) {
-                return@withContext BloodRenderResult(res.meta, null)
-            }
-            val expected = res.pixelW * res.pixelH * 4
-            if (px.size < expected) return@withContext BloodRenderResult(res.meta, null)
-            val bmp = Bitmap.createBitmap(res.pixelW, res.pixelH, Bitmap.Config.ARGB_8888)
-            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(px, 0, expected))
-            BloodRenderResult(res.meta, bmp)
+            }))
         }
 
     suspend fun tap(cssX: Float, cssY: Float): BloodPageMeta = withContext(Dispatchers.IO) {
@@ -350,6 +398,14 @@ class BloodEngineSession(
             put("x", cssX.toDouble())
             put("y", cssY.toDouble())
         })
+    }
+
+    suspend fun tapRender(cssX: Float, cssY: Float): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply {
+            put("cmd", "tap_render")
+            put("x", cssX.toDouble())
+            put("y", cssY.toDouble())
+        }))
     }
 
     suspend fun doubleTap(cssX: Float, cssY: Float): BloodPageMeta = withContext(Dispatchers.IO) {
@@ -459,6 +515,8 @@ class BloodEngineSession(
         rx = null
         process = null
         stderrThread = null
+        reusableBitmap?.let { if (!it.isRecycled) it.recycle() }
+        reusableBitmap = null
     }
 
     fun close() = synchronized(lock) {

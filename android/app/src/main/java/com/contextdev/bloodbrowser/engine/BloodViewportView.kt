@@ -45,8 +45,22 @@ class BloodViewportView @JvmOverloads constructor(
     private var scrollXCss = 0f
     private var scrollYCss = 0f
     private var zoomFactor = 1f
-    private var renderScale = resources.displayMetrics.density.coerceIn(1.5f, 2.5f)
+    private var renderScale = computeOptimalRenderScale()
     private var statusMessage: String? = null
+
+    private fun computeOptimalRenderScale(): Float {
+        val dm = resources.displayMetrics
+        val base = dm.density.coerceIn(1.25f, 2.0f)
+        val cssW = (dm.widthPixels / dm.density.coerceAtLeast(1f)).coerceAtLeast(320f)
+        val cssH = (dm.heightPixels * 0.85f / dm.density.coerceAtLeast(1f)).coerceAtLeast(480f)
+        val maxPixels = 2_200_000f
+        val projected = (cssW * base) * (cssH * base)
+        return if (projected > maxPixels) {
+            (base * kotlin.math.sqrt(maxPixels / projected)).coerceAtLeast(1.0f)
+        } else {
+            base
+        }
+    }
 
     private val bgPaint = Paint().apply { color = ContextCompat.getColor(context, R.color.surface_bg) }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -170,7 +184,6 @@ class BloodViewportView @JvmOverloads constructor(
     }
 
     fun clearFrame(dark: Boolean = false) {
-        frameBitmap?.let { if (!it.isRecycled) it.recycle() }
         frameBitmap = null
         frameScrollX = 0f
         frameScrollY = 0f

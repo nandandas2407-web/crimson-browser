@@ -196,6 +196,7 @@ object PrivacySheet {
         root.addView(reportBtn)
 
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

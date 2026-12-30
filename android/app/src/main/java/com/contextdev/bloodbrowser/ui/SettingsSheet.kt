@@ -250,6 +250,7 @@ object SettingsSheet {
         scroll.addView(list)
         root.addView(scroll)
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

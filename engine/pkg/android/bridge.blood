@@ -218,9 +218,25 @@ priv fn count_occurrences(haystack: str, needle: str) -> u64 {
     count
 }
 
+priv fn render_frame_reply(mut page: web.Page, scroll_x: f32, scroll_y: f32, full_page: bool, transparent: bool) -> str needs { std.sys.Stdio } {
+    if page.loaded().status >= 400 {
+        return std.json.encode(page_meta(page, true))
+    }
+    page.host.view.scroll.x = std.f32.max(0.0, scroll_x)
+    page.host.view.scroll.y = std.f32.max(0.0, scroll_y)
+    let shot = web.ShotOptions { full_page, transparent }
+    let bmp = page.screenshot(shot) catch {
+        web.LoadError { kind, message } => {
+            return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
+        }
+    }
+    let _ = write_pixels_frame(bmp.w, bmp.h, bmp.px)
+    std.json.encode(page_meta(page, true, "", "", "", bmp.w, bmp.h))
+}
+
 priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.Stdio } {
     match cmd.cmd {
-        "goto" => {
+        "goto" | "goto_render" => {
             let timeout = if cmd.timeout_ms > 0 { cmd.timeout_ms } else { 25_000 }
             let loaded = page.goto_timed(cmd.url, timeout) catch {
                 web.LoadError { kind, message } => {
@@ -228,11 +244,17 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                 }
             }
             let _ = loaded
-            page.wait(wait_mode(cmd.wait), timeout) catch {
-                web.LoadError { message, .. } => page.host.note(message)
+            if page.loaded().status < 400 {
+                page.wait(wait_mode(cmd.wait), timeout) catch {
+                    web.LoadError { message, .. } => page.host.note(message)
+                }
+                page.host.layout_for("output")
             }
-            page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "goto_render" {
+                render_frame_reply(mut page, 0.0, 0.0, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
         }
         "set_content" => {
             let _ = page.set_content(cmd.html, if cmd.url.is_empty() { "about:blank" } else { cmd.url })
@@ -240,7 +262,7 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             page.host.layout_for("output")
             std.json.encode(page_meta(page, true))
         }
-        "reload" => {
+        "reload" | "reload_render" => {
             let url = page.loaded().url.clone()
             if url.is_empty() || url == "about:blank" {
                 return std.json.encode(page_meta(page, true))
@@ -251,25 +273,39 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                 }
             }
-            page.wait(wait_mode(cmd.wait), timeout) catch {
-                web.LoadError { message, .. } => page.host.note(message)
+            if page.loaded().status < 400 {
+                page.wait(wait_mode(cmd.wait), timeout) catch {
+                    web.LoadError { message, .. } => page.host.note(message)
+                }
+                page.host.layout_for("output")
             }
-            page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "reload_render" {
+                render_frame_reply(mut page, cmd.scroll_x, cmd.scroll_y, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
         }
-        "back" => {
+        "back" | "back_render" => {
             page.host.travel(page.top, -1)
             page.make_journeys()
             page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "back_render" {
+                render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
         }
-        "forward" => {
+        "forward" | "forward_render" => {
             page.host.travel(page.top, 1)
             page.make_journeys()
             page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "forward_render" {
+                render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
         }
         "stop" => {
             page.host.view.phase = .Failed
@@ -302,29 +338,24 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             std.json.encode(page_meta(page, true))
         }
         "render" => {
-            page.host.view.scroll.x = std.f32.max(0.0, cmd.scroll_x)
-            page.host.view.scroll.y = std.f32.max(0.0, cmd.scroll_y)
-            let shot = web.ShotOptions { full_page: cmd.full_page, transparent: cmd.transparent }
-            let bmp = page.screenshot(shot) catch {
-                web.LoadError { kind, message } => {
-                    return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
-                }
-            }
-            let _ = write_pixels_frame(bmp.w, bmp.h, bmp.px)
-            std.json.encode(page_meta(page, true, "", "", "", bmp.w, bmp.h))
+            render_frame_reply(mut page, cmd.scroll_x, cmd.scroll_y, cmd.full_page, cmd.transparent)
         }
-        "tap" => {
+        "tap" | "tap_render" => {
             page.click_at(cmd.x, cmd.y) catch {
                 web.LoadError { kind, message } => {
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                 }
             }
-            let _ = page.pump(web.deadline_in(300))
+            let _ = page.pump(web.deadline_in(200))
             if !(page.host.view.phase is .Complete | .Failed) {
-                page.wait(.Settled, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
+                page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             }
             page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "tap_render" {
+                render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
+            } else {
+                std.json.encode(page_meta(page, true))
+            }
         }
         "double_tap" => {
             page.double_click_at(cmd.x, cmd.y) catch {

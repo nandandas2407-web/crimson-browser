@@ -83,6 +83,10 @@ class MainActivity : AppCompatActivity() {
     private val tabErrors = mutableMapOf<String, BrowserErrorModel>()
     private var activeTabId: String = ""
     private lateinit var errorPageContainer: FrameLayout
+    private var navJob: kotlinx.coroutines.Job? = null
+    private var scrollRenderJob: kotlinx.coroutines.Job? = null
+    private var lastRenderedScrollX = -1f
+    private var lastRenderedScrollY = -1f
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var fullscreenCustomView: View? = null
@@ -109,15 +113,25 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        setupToolbarPlacement()
         setupEdgeToEdgeInsets()
         setupErrorPageContainer()
-        setupToolbarPlacement()
         setupOmnibox()
         setupBloodViewport()
         setupControls()
         setupBackHandler()
         restoreOrCreateInitialTab()
+        prewarmActiveBloodWorker()
         handleIncomingIntent(intent)
+    }
+
+    private fun prewarmActiveBloodWorker() {
+        if (!NativeBlood.loaded || tabs.isEmpty()) return
+        val tab = currentTab()
+        if (tab.engine == EngineMode.BLOOD && tab.isNewTab) {
+            val session = getOrCreateBloodSession(tab)
+            lifecycleScope.launch { session.prewarm() }
+        }
     }
 
     private fun isAppDarkMode(): Boolean {
@@ -131,6 +145,17 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = !lightIcons
             isAppearanceLightNavigationBars = !lightIcons
         }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (!isTabletLayout && prefs.toolbarPosition == ToolbarPosition.BOTTOM) {
+            binding.bottomToolbarSlot.setBackgroundColor(
+                if (isPrivate) ContextCompat.getColor(this, R.color.surface_private_bar)
+                else ContextCompat.getColor(this, R.color.surface_bar)
+            )
+        } else {
+            binding.bottomToolbarSlot.setBackgroundColor(Color.TRANSPARENT)
+        }
     }
 
     private fun setupEdgeToEdgeInsets() {
@@ -140,7 +165,14 @@ class MainActivity : AppCompatActivity() {
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            val phoneBottomDocked = !isTabletLayout && prefs.toolbarPosition == ToolbarPosition.BOTTOM
+            if (phoneBottomDocked) {
+                view.setPadding(bars.left, bars.top, bars.right, 0)
+                binding.bottomToolbarSlot.setPadding(0, 0, 0, bars.bottom)
+            } else {
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                binding.bottomToolbarSlot.setPadding(0, 0, 0, 0)
+            }
             insets
         }
         ViewCompat.requestApplyInsets(binding.rootContainer)
@@ -268,6 +300,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             binding.bottomToolbarSlot.addView(bar)
         }
+        ViewCompat.requestApplyInsets(binding.rootContainer)
+        if (tabs.isNotEmpty()) updateSystemBarsAppearance(currentTab().isPrivate)
     }
 
     private fun setupOmnibox() {
@@ -375,39 +409,11 @@ class MainActivity : AppCompatActivity() {
             val tab = currentTab()
             val session = bloodSessions[tab.id]
             if (session != null && tab.engine == EngineMode.BLOOD) {
+                navJob?.cancel()
                 setLoading(tab, true, 30)
-                lifecycleScope.launch {
-                    val res = session.tap(x, y)
-                    if (res.ok && res.status in 400..599) {
-                        updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                        showErrorPage(
-                            tab,
-                            ErrorPageMapper.fromBloodMeta(
-                                url = res.url.ifBlank { tab.url },
-                                error = res.error,
-                                errorKind = res.errorKind,
-                                status = res.status,
-                                stderr = session.getLastStderr(),
-                                dnsServers = session.lastDnsServers
-                            )
-                        )
-                    } else if (res.ok) {
-                        updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                        renderBloodFrame(tab, session)
-                    } else {
-                        setLoading(tab, false, 0)
-                        showErrorPage(
-                            tab,
-                            ErrorPageMapper.fromBloodMeta(
-                                url = res.url.ifBlank { tab.url },
-                                error = res.error,
-                                errorKind = res.errorKind,
-                                status = res.status,
-                                stderr = session.getLastStderr(),
-                                dnsServers = session.lastDnsServers
-                            )
-                        )
-                    }
+                navJob = lifecycleScope.launch {
+                    val frame = session.tapRender(x, y)
+                    applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
                 }
             }
         }
@@ -428,10 +434,17 @@ class MainActivity : AppCompatActivity() {
             val tab = currentTab()
             val session = bloodSessions[tab.id]
             if (session != null && tab.engine == EngineMode.BLOOD && !tab.isNewTab) {
-                lifecycleScope.launch {
-                    val frame = session.render(sx, sy)
-                    if (frame.meta.ok && frame.bitmap != null) {
-                        binding.bloodViewport.setFrame(frame.bitmap, frame.meta, prefs.forceDarkPages)
+                val moved = kotlin.math.abs(sx - lastRenderedScrollX) > 18f ||
+                    kotlin.math.abs(sy - lastRenderedScrollY) > 18f
+                if (moved) {
+                    scrollRenderJob?.cancel()
+                    scrollRenderJob = lifecycleScope.launch {
+                        val frame = session.render(sx, sy)
+                        if (frame.meta.ok && frame.bitmap != null && tab.id == activeTabId) {
+                            lastRenderedScrollX = frame.meta.scrollX
+                            lastRenderedScrollY = frame.meta.scrollY
+                            binding.bloodViewport.setFrame(frame.bitmap, frame.meta, prefs.forceDarkPages)
+                        }
                     }
                 }
             }
@@ -866,43 +879,17 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val session = getOrCreateBloodSession(tab)
+            navJob?.cancel()
+            scrollRenderJob?.cancel()
+            lastRenderedScrollX = -1f
+            lastRenderedScrollY = -1f
             binding.bloodViewport.clearFrame(dark = isAppDarkMode() || prefs.forceDarkPages || tab.isPrivate)
             binding.bloodViewport.resetScroll()
-            binding.bloodViewport.setStatusMessage("Loading $url with Blood engine…")
-            setLoading(tab, true, 25)
-            lifecycleScope.launch {
-                val res = session.goto(url, "settled")
-                if (res.ok && res.status in 400..599) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    showErrorPage(
-                        tab,
-                        ErrorPageMapper.fromBloodMeta(
-                            url = res.url.ifBlank { url },
-                            error = res.error,
-                            errorKind = res.errorKind,
-                            status = res.status,
-                            stderr = session.getLastStderr(),
-                            dnsServers = session.lastDnsServers
-                        )
-                    )
-                } else if (res.ok) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    prefs.pagesLoaded += 1
-                    if (!tab.isPrivate) db.addHistory(tab.title, tab.url)
-                    renderBloodFrame(tab, session)
-                } else {
-                    showErrorPage(
-                        tab,
-                        ErrorPageMapper.fromBloodMeta(
-                            url = url,
-                            error = res.error,
-                            errorKind = res.errorKind,
-                            status = res.status,
-                            stderr = session.getLastStderr(),
-                            dnsServers = session.lastDnsServers
-                        )
-                    )
-                }
+            binding.bloodViewport.setStatusMessage("Loading $url…")
+            setLoading(tab, true, 30)
+            navJob = lifecycleScope.launch {
+                val frame = session.gotoRender(url, "load")
+                applyBloodRenderResult(tab, session, frame, url, recordHistory = true)
             }
         } else {
             val wv = getOrCreateWebView(tab)
@@ -911,28 +898,61 @@ class MainActivity : AppCompatActivity() {
         persistTabs()
     }
 
-    private suspend fun renderBloodFrame(tab: BrowserTab, session: BloodEngineSession) {
-        setLoading(tab, true, 75)
-        val (sx, sy) = binding.bloodViewport.currentScroll()
-        val frame = session.render(sx, sy)
-        if (frame.meta.ok && frame.bitmap != null) {
+    private fun applyBloodRenderResult(
+        tab: BrowserTab,
+        session: BloodEngineSession,
+        frame: com.contextdev.bloodbrowser.engine.BloodRenderResult,
+        fallbackUrl: String,
+        recordHistory: Boolean
+    ) {
+        val meta = frame.meta
+        if (meta.ok && meta.status in 400..599) {
+            updateTabFromBlood(tab, meta.url, meta.title, meta.canBack, meta.canForward)
+            showErrorPage(
+                tab,
+                ErrorPageMapper.fromBloodMeta(
+                    url = meta.url.ifBlank { fallbackUrl },
+                    error = meta.error,
+                    errorKind = meta.errorKind,
+                    status = meta.status,
+                    stderr = session.getLastStderr(),
+                    dnsServers = session.lastDnsServers
+                )
+            )
+        } else if (meta.ok && frame.bitmap != null) {
+            updateTabFromBlood(tab, meta.url, meta.title, meta.canBack, meta.canForward)
+            if (recordHistory) {
+                prefs.pagesLoaded += 1
+                if (!tab.isPrivate) db.addHistory(tab.title, tab.url)
+            }
             tabErrors.remove(tab.id)
-            if (tab.id == activeTabId) hideErrorPage()
-            binding.bloodViewport.setFrame(frame.bitmap, frame.meta, prefs.forceDarkPages)
+            if (tab.id == activeTabId) {
+                hideErrorPage()
+                lastRenderedScrollX = meta.scrollX
+                lastRenderedScrollY = meta.scrollY
+                binding.bloodViewport.setFrame(frame.bitmap, meta, prefs.forceDarkPages)
+            }
             setLoading(tab, false, 100)
         } else {
             showErrorPage(
                 tab,
                 ErrorPageMapper.fromBloodMeta(
-                    url = frame.meta.url.ifBlank { tab.url },
-                    error = frame.meta.error.ifBlank { "Blood engine returned an empty frame." },
-                    errorKind = frame.meta.errorKind.ifBlank { "render" },
-                    status = frame.meta.status,
+                    url = meta.url.ifBlank { fallbackUrl },
+                    error = meta.error.ifBlank { "Blood engine returned an empty frame." },
+                    errorKind = meta.errorKind.ifBlank { "render" },
+                    status = meta.status,
                     stderr = session.getLastStderr(),
                     dnsServers = session.lastDnsServers
                 )
             )
         }
+    }
+
+    private suspend fun renderBloodFrame(tab: BrowserTab, session: BloodEngineSession) {
+        setLoading(tab, true, 75)
+        val (sx, sy) = binding.bloodViewport.currentScroll()
+        val frame = session.render(sx, sy)
+        applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
     }
 
     private fun updateTabFromBlood(tab: BrowserTab, url: String, title: String, back: Boolean, fwd: Boolean) {
@@ -955,40 +975,15 @@ class MainActivity : AppCompatActivity() {
         hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = getOrCreateBloodSession(tab)
+            navJob?.cancel()
+            scrollRenderJob?.cancel()
+            val (sx, sy) = binding.bloodViewport.currentScroll()
             binding.bloodViewport.clearFrame(dark = isAppDarkMode() || prefs.forceDarkPages || tab.isPrivate)
             binding.bloodViewport.setStatusMessage("Reloading ${tab.url}…")
-            setLoading(tab, true, 30)
-            lifecycleScope.launch {
-                val res = session.reload()
-                if (res.ok && res.status in 400..599) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    showErrorPage(
-                        tab,
-                        ErrorPageMapper.fromBloodMeta(
-                            url = res.url.ifBlank { tab.url },
-                            error = res.error,
-                            errorKind = res.errorKind,
-                            status = res.status,
-                            stderr = session.getLastStderr(),
-                            dnsServers = session.lastDnsServers
-                        )
-                    )
-                } else if (res.ok) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    renderBloodFrame(tab, session)
-                } else {
-                    showErrorPage(
-                        tab,
-                        ErrorPageMapper.fromBloodMeta(
-                            url = tab.url,
-                            error = res.error,
-                            errorKind = res.errorKind,
-                            status = res.status,
-                            stderr = session.getLastStderr(),
-                            dnsServers = session.lastDnsServers
-                        )
-                    )
-                }
+            setLoading(tab, true, 35)
+            navJob = lifecycleScope.launch {
+                val frame = session.reloadRender(sx, sy, "load")
+                applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
             }
         } else {
             renderActiveTabUi()
@@ -1002,12 +997,11 @@ class MainActivity : AppCompatActivity() {
         hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = bloodSessions[tab.id] ?: return
-            lifecycleScope.launch {
-                val res = session.back()
-                if (res.ok) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    renderBloodFrame(tab, session)
-                }
+            navJob?.cancel()
+            setLoading(tab, true, 35)
+            navJob = lifecycleScope.launch {
+                val frame = session.backRender()
+                applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
             }
         } else {
             renderActiveTabUi()
@@ -1021,12 +1015,11 @@ class MainActivity : AppCompatActivity() {
         hideErrorPage()
         if (tab.engine == EngineMode.BLOOD) {
             val session = bloodSessions[tab.id] ?: return
-            lifecycleScope.launch {
-                val res = session.forward()
-                if (res.ok) {
-                    updateTabFromBlood(tab, res.url, res.title, res.canBack, res.canForward)
-                    renderBloodFrame(tab, session)
-                }
+            navJob?.cancel()
+            setLoading(tab, true, 35)
+            navJob = lifecycleScope.launch {
+                val frame = session.forwardRender()
+                applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
             }
         } else {
             renderActiveTabUi()

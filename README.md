@@ -29,33 +29,57 @@
 
 ## Visual Showcase
 
-> *Note: The visuals below are UI design previews illustrating the phone, tablet, Reader Mode, and Privacy Shield layouts implemented in this repository.*
+> *Note: The visuals below are UI design previews illustrating the phone, tablet, 404/error page, balanced menu sheet, Reader Mode, and Privacy Shield layouts implemented in this repository.*
 
-### Tablet Workspace (`sw600dp+`) — Tab Strip & Side-by-Side Split Panel
+### Tablet Workspace (`sw600dp+`) — Edge-to-Edge Tab Strip & Split Panel
 <p align="center">
-  <img src="docs/screenshots/tablet-workspace.jpg" alt="Crimson Browser Tablet UI Preview with Tab Strip and Crimson Tools Split Panel" width="96%" />
+  <img src="docs/screenshots/tablet-workspace.jpg" alt="Crimson Browser Tablet UI Preview with Tab Strip cleanly below status bar and Reader Side Panel" width="96%" />
 </p>
 
-### Phone Experience — Start Page, Reader Mode & Private Shield
+### Phone Experience — Start Page, Reader Mode, Privacy Shield, Menu & Default 404
 <table>
   <tr>
     <td align="center" width="33%">
       <img src="docs/screenshots/phone-home.jpg" alt="Crimson Browser Phone Start Page Preview" width="100%" /><br/>
       <b>Start Page &amp; Bottom Omnibox</b><br/>
-      <sub>Ruby prism branding · HTTPS-First status · One-tap Burn button</sub>
+      <sub>Ruby prism branding · HTTPS-First · Burn button</sub>
     </td>
     <td align="center" width="33%">
+      <img src="docs/screenshots/phone-menu.jpg" alt="Crimson Browser Balanced 6x3 Menu Sheet Preview" width="100%" /><br/>
+      <b>Balanced 6×3 Menu Sheet</b><br/>
+      <sub>High-contrast nav · Crimson tools · Privacy shield</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/phone-404.jpg" alt="Crimson Browser Default 404 Error Page Preview" width="100%" /><br/>
+      <b>Default 404 &amp; Error Page</b><br/>
+      <sub><code>blood://404</code> · Retry · Open in WebView · Diagnostics</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
       <img src="docs/screenshots/phone-reader.jpg" alt="Crimson Browser Reader Mode Preview" width="100%" /><br/>
       <b>Editorial Reader Mode</b><br/>
       <sub>Reading time · Word count · Light / Sepia / Midnight / OLED</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" width="50%">
       <img src="docs/screenshots/phone-privacy.jpg" alt="Crimson Browser Privacy Shield Preview" width="100%" /><br/>
       <b>Crimson Shield &amp; Burn</b><br/>
       <sub>Trackers blocked · HTTPS upgrades · FLAG_SECURE · Panic Burn</sub>
     </td>
   </tr>
 </table>
+
+---
+
+## Performance & Responsiveness
+
+Crimson Browser is tuned to feel instantaneous on both phones and high-DPI tablets:
+
+- **Pre-warmed Blood worker process:** Spawns `libblood_browser.so`, loads Android CA roots, and indexes system fonts on `Dispatchers.IO` before you finish typing your first URL.
+- **Single-round-trip IPC (`goto_render`, `reload_render`, `back_render`, `forward_render`, `tap_render`):** Navigation, layout, and frame rasterization complete in one binary exchange (skipping bitmap rendering entirely on HTTP 4xx/5xx so the default error page appears immediately).
+- **Fast load cadence:** Lowered `settle_ms` from `4000 ms` to `750 ms` and defaults navigation waits to `load` so styled pages paint without stalling on background beacons.
+- **Zero-churn frame transport:** `256 KB` buffered stdout pipe (`64 KB` stdin), cached `block_hosts` JSON, reusable `ARGB_8888` `Bitmap`, debounced scroll renders (ignores jitter `< 18 CSS px`), and a crisp `renderScale` cap (`≤ 2.0×`, `≤ 2.2M` px per frame).
+- **Edge-to-edge inset safety:** Status bar, display cutout, keyboard IME, and phone gesture/active bar insets are applied cleanly across phone (`bottomToolbarSlot`), tablet (`tabletTabBar`), and all 9 bottom sheets via `BrowserUiKit.applySheetInsets`.
 
 ---
 
@@ -69,6 +93,7 @@ Every Blood-engine tab launches its own isolated OS worker process (`libblood_br
 
 - **Crash & memory isolation:** A runaway script, trap, or OOM inside a tab ends only that tab's worker — never the browser UI.
 - **Zero C/JNI glue:** Pure Kotlin `ProcessBuilder` framing to a pure Blood `main()` executable (links only Android Bionic `libc.so`, `libm.so`, and `libdl.so`; `0x4000` 16 KB page-aligned).
+- **Live Android DNS & diagnostics:** Queries `ConnectivityManager` `LinkProperties.dnsServers` (with `1.1.1.1` / `8.8.8.8` fallback when `/etc/resolv.conf` is absent), drains worker `stderr`, and surfaces expandable diagnostics on the built-in error page.
 - **Self-contained monorepo:** The full Blood browser engine source (`engine/pkg/*`) and the Android app (`android/`) live together in one repo.
 
 ---
@@ -77,11 +102,12 @@ Every Blood-engine tab launches its own isolated OS worker process (`libblood_br
 
 | Area | Phone (`< 600dp`) | Tablet & Foldable (`sw600dp+`) |
 |---|---|---|
-| **Address bar & navigation** | Movable Top/Bottom pill omnibox, pull-to-refresh | Full desktop toolbar (`←`, `→`, `↻`, `⌂`, wide omnibox) |
+| **Address bar & navigation** | Movable Top/Bottom pill omnibox (gesture-bar safe), pull-to-refresh | Full desktop toolbar (`←`, `→`, `↻`, `⌂`, wide omnibox) |
 | **Tab management** | Tab count badge + grid switcher + tab groups + undo close | **Live horizontal Tab Strip** with `+`, `Private`, and close `×` |
 | **Reader Mode & Tools** | Full-height BottomSheet (`A-`/`A+`, 4 themes) | **Side-by-side Split Panel** alongside the live webpage |
 | **Dual Engine** | 1-tap `BLOOD` / `WV` toggle in omnibox & menu | 1-tap `BLOOD` / `WV` toggle + auto-fallback on non-arm64 ABIs |
-| **Blood Native Tools** | Markdown · HTML · Links · Meta · Tables · CSS Extract · JS Eval · PDF · PNG | Same tools right from the desktop toolbar |
+| **Error & 404 Handling** | Built-in `404` / `5xx` / `DNS` / `TLS` / `TIMEOUT` / `ENGINE` page (`blood://404`) | Same, with 1-tap **Open in WebView** & expandable diagnostics |
+| **Crimson Tools** | Markdown · HTML · Links · Meta · Tables · CSS Extract · JS Eval · PDF · PNG | Same tools right from the desktop toolbar |
 | **Productivity** | Bookmarks & Reading List (JSON import/export), date-grouped History, Find in Page, Downloads Manager, Speed Dial, pinned shortcuts | Same, with generous widescreen layout |
 | **Android Integration** | Default browser (`ACTION_VIEW` http/https), Share target (`ACTION_SEND`), `FileProvider` exports, fullscreen video | Multi-window & orientation aware |
 
@@ -113,7 +139,7 @@ Every Blood-engine tab launches its own isolated OS worker process (`libblood_br
 ## Download APK (GitHub Actions)
 
 Every push to `main` and every `v*` tag automatically runs [`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) to:
-1. Run Android unit tests (`AdBlockerTest`, `SafeBrowsingGuardTest`).
+1. Run Android unit tests (`AdBlockerTest`, `SafeBrowsingGuardTest`, `ErrorPageModelTest`).
 2. Install the pinned Blood `0.0.21` toolchain & Android NDK `r28c`.
 3. Cross-compile `engine/pkg/android` → `libblood_browser.so` (`arm64-v8a`, `BLOOD_CPU=generic`, 16 KB page-aligned).
 4. Verify ELF dependencies (`libc.so`, `libm.so`, `libdl.so` only).

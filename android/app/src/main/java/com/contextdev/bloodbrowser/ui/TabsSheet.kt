@@ -147,6 +147,7 @@ object TabsSheet {
         scroll.addView(grid)
         root.addView(scroll)
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

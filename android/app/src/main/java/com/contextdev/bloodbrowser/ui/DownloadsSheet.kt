@@ -96,6 +96,7 @@ object DownloadsSheet {
 
         render()
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

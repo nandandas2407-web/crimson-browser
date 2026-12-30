@@ -60,6 +60,32 @@ object BrowserUiKit {
             setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
             setOnClickListener { onClick() }
         }
+
+    /**
+     * Pads a BottomSheetDialog root view above the phone's active gesture/navigation bar
+     * and keyboard IME while letting its surface color bleed cleanly edge-to-edge.
+     */
+    fun applySheetInsets(dlg: BottomSheetDialog, root: android.view.View) {
+        val baseL = root.paddingLeft
+        val baseT = root.paddingTop
+        val baseR = root.paddingRight
+        val baseB = root.paddingBottom
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val nav = insets.getInsets(
+                androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                    androidx.core.view.WindowInsetsCompat.Type.displayCutout() or
+                    androidx.core.view.WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(baseL + nav.left, baseT, baseR + nav.right, baseB + nav.bottom)
+            insets
+        }
+        dlg.setOnShowListener {
+            dlg.window?.let { w ->
+                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(w, false)
+            }
+            androidx.core.view.ViewCompat.requestApplyInsets(root)
+        }
+    }
 }
 
 data class MenuCallbacks(
@@ -217,6 +243,7 @@ object MenuSheet {
         scroll.addView(body)
         root.addView(scroll)
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

@@ -146,6 +146,7 @@ object BloodToolsSheet {
 
         load("Markdown")
         dlg.setContentView(root)
+        BrowserUiKit.applySheetInsets(dlg, root)
         dlg.show()
     }
 }

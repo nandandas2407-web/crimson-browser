@@ -343,6 +343,11 @@
         android:elevation="6dp"
         android:orientation="vertical">
 
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/divider" />
+
         <ProgressBar
             android:id="@+id/loadingProgress"
             style="?android:attr/progressBarStyleHorizontal"
