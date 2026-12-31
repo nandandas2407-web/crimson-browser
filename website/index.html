@@ -33,6 +33,10 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="author" href="humans.txt">
+  <!-- Search console verification: add your codes from Google Search Console & Bing Webmaster Tools -->
+  <!-- <meta name="google-site-verification" content="YOUR_GOOGLE_CODE"> -->
+  <!-- <meta name="msvalidate.01" content="YOUR_BING_CODE"> -->
 
   <!-- Open Graph (Facebook, LinkedIn, Discord, Slack) -->
   <meta property="og:type" content="website">
@@ -791,6 +795,74 @@ curl -X POST http://127.0.0.1:9222/mcp \
       </div>
     </section>
 
+    <!-- Why Crimson Comparison -->
+    <section class="section compare-section" id="compare" aria-labelledby="compare-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-label">At a Glance</p>
+          <h2 id="compare-heading">What you get out of the box.</h2>
+          <p class="section-intro">
+            No extra extensions to hunt down for basic privacy or tablet comfort—every item below
+            is built directly into the open-source APK.
+          </p>
+        </div>
+
+        <div class="table-scroll">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Capability</th>
+                <th scope="col" class="col-crimson">Crimson Browser</th>
+                <th scope="col">Typical Stock Browser</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Open source &amp; zero telemetry</td>
+                <td class="col-crimson"><span class="check-yes">Yes · MIT License</span></td>
+                <td>Closed / telemetry enabled</td>
+              </tr>
+              <tr>
+                <td>Built-in ad, tracker &amp; miner blocker</td>
+                <td class="col-crimson"><span class="check-yes">On by default</span></td>
+                <td>Limited or requires add-on</td>
+              </tr>
+              <tr>
+                <td>Per-tab dual engine (Native + WebView)</td>
+                <td class="col-crimson"><span class="check-yes">One-tap switch</span></td>
+                <td>Single engine</td>
+              </tr>
+              <tr>
+                <td>Isolated private tabs with <code>FLAG_SECURE</code></td>
+                <td class="col-crimson"><span class="check-yes">Included + Burn button</span></td>
+                <td>Varies</td>
+              </tr>
+              <tr>
+                <td>Tablet tab strip &amp; Reader side panel</td>
+                <td class="col-crimson"><span class="check-yes">Automatic on <code>sw600dp+</code></span></td>
+                <td>Stretched phone layout</td>
+              </tr>
+              <tr>
+                <td>Reader Mode with TTS &amp; offline saving</td>
+                <td class="col-crimson"><span class="check-yes">4 themes built in</span></td>
+                <td>Basic or unavailable</td>
+              </tr>
+              <tr>
+                <td>ZIP extensions with permission prompts</td>
+                <td class="col-crimson"><span class="check-yes">Included + builder guide</span></td>
+                <td>Store-locked or none</td>
+              </tr>
+              <tr>
+                <td>Opt-in local MCP control for AI agents</td>
+                <td class="col-crimson"><span class="check-yes"><code>127.0.0.1:9222/mcp</code></span></td>
+                <td>Not available</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- Download Section -->
     <section class="section download-section" id="download" aria-labelledby="download-heading">
       <div class="container">
@@ -803,6 +875,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
               <p class="download-sub">
                 Signed arm64-v8a debug APK built automatically on GitHub Actions.
                 Android 9.0+ (API 28–35) · 25.0 MB · 16 KB page-size ready.
+                <span class="dl-count-badge" data-gh-downloads hidden></span>
               </p>
             </div>
           </div>
@@ -828,6 +901,12 @@ curl -X POST http://127.0.0.1:9222/mcp \
             </div>
           </div>
 
+          <div class="sha-bar">
+            <span class="sha-label">SHA-256</span>
+            <code class="sha-value" id="apk-sha256">5f00fb041c63dec83ecb6cbdb5b1878fb38e571af7e5894b5ad1f6390bd74502</code>
+            <button type="button" class="sha-copy" id="copy-sha-btn">Copy checksum</button>
+          </div>
+
           <ol class="install-steps">
             <li>
               <span class="step-num">1</span>
@@ -851,6 +930,72 @@ curl -X POST http://127.0.0.1:9222/mcp \
               </div>
             </li>
           </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Reviews & Share Section (100% real public GitHub reviews — zero fake ratings) -->
+    <section class="section reviews-section" id="reviews" aria-labelledby="reviews-heading">
+      <div class="container">
+        <div class="reviews-head">
+          <div>
+            <p class="section-label">Community Feedback</p>
+            <h2 id="reviews-heading">Real reviews from real devices.</h2>
+            <p class="section-intro">
+              Tried Crimson Browser on your phone or tablet? Share an honest rating or tell us
+              what to improve next. Reviews stay public on GitHub—never fabricated or filtered.
+            </p>
+          </div>
+
+          <div class="reviews-actions">
+            <a class="btn btn-primary"
+               href="https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml"
+               target="_blank"
+               rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 16.9l-5.84 3.06 1.11-6.5-4.72-4.6 6.53-.95L12 2z"/>
+              </svg>
+              <span>Write a Review</span>
+            </a>
+            <a class="btn btn-secondary"
+               href="https://github.com/nandandas2407-web/crimson-browser/issues/new?template=feature_request.yml"
+               target="_blank"
+               rel="noopener noreferrer">
+              Suggest a Feature
+            </a>
+          </div>
+        </div>
+
+        <div class="reviews-grid" id="reviews-feed" aria-live="polite">
+          <div class="review-empty">
+            <p>
+              <strong>Be among the first to review v1.0.0.</strong>
+              Share your device model, Android version, and honest thoughts—approved public reviews
+              submitted with the GitHub review form appear right here automatically.
+            </p>
+            <div class="review-empty-links">
+              <a href="https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml" target="_blank" rel="noopener noreferrer" class="text-link">Post your review on GitHub →</a>
+              <span aria-hidden="true">·</span>
+              <a href="https://github.com/nandandas2407-web/crimson-browser/issues/new?template=bug_report.yml" target="_blank" rel="noopener noreferrer" class="text-link">Report a bug</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="share-bar">
+          <span class="share-label">Know someone who'd like a calmer Android browser?</span>
+          <div class="share-buttons">
+            <button type="button" class="share-btn" id="native-share-btn" hidden>Share</button>
+            <a class="share-btn"
+               href="https://twitter.com/intent/tweet?text=Crimson%20Browser%20%E2%80%94%20a%20fast%2C%20private%20open-source%20dual-engine%20browser%20for%20Android%20phones%20%26%20tablets.&url=https%3A%2F%2Fcrimson-browser.netlify.app%2F"
+               target="_blank" rel="noopener noreferrer">Share on X</a>
+            <a class="share-btn"
+               href="https://www.reddit.com/submit?url=https%3A%2F%2Fcrimson-browser.netlify.app%2F&title=Crimson%20Browser%20%E2%80%94%20Open-source%20dual-engine%20Android%20browser%20with%20Reader%20Mode%2C%20extensions%20%26%20local%20MCP"
+               target="_blank" rel="noopener noreferrer">Reddit</a>
+            <a class="share-btn"
+               href="https://wa.me/?text=Check%20out%20Crimson%20Browser%20%E2%80%94%20a%20free%2C%20private%20Android%20browser%3A%20https%3A%2F%2Fcrimson-browser.netlify.app%2F"
+               target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <button type="button" class="share-btn" id="copy-site-link-btn">Copy link</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1003,9 +1148,10 @@ curl -X POST http://127.0.0.1:9222/mcp \
         <h3>Creator</h3>
         <ul>
           <li><a href="https://github.com/nandandas2407-web" target="_blank" rel="noopener noreferrer">@nandandas2407-web</a></li>
+          <li><a href="#reviews">Leave a Review</a></li>
           <li><a href="#faq">FAQ</a></li>
+          <li><a href="llms.txt">llms.txt</a></li>
           <li><a href="sitemap.xml">Sitemap</a></li>
-          <li><a href="robots.txt">robots.txt</a></li>
         </ul>
       </div>
     </div>
@@ -1015,6 +1161,23 @@ curl -X POST http://127.0.0.1:9222/mcp \
       <p>Zero cookies · Zero analytics · Self-hosted fonts</p>
     </div>
   </footer>
+
+  <!-- Sticky mobile download bar (shown gently after scrolling past hero) -->
+  <div class="sticky-cta" id="sticky-cta" hidden>
+    <div class="sticky-cta-info">
+      <img src="assets/logo.svg" alt="" width="24" height="24">
+      <div>
+        <strong>Crimson Browser</strong>
+        <span>v1.0.0 · 25 MB APK</span>
+      </div>
+    </div>
+    <div class="sticky-cta-actions">
+      <a class="btn btn-primary btn-sm"
+         href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+         download="crimson-browser-arm64-debug.apk">Download</a>
+      <button type="button" class="sticky-dismiss" id="sticky-dismiss" aria-label="Dismiss download bar">×</button>
+    </div>
+  </div>
 
   <!-- Lightbox Dialog (native <dialog> with light-dismiss + fallback) -->
   <dialog id="lightbox" closedby="any" aria-label="Screenshot preview">

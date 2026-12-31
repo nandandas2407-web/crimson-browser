@@ -17,12 +17,13 @@
 </p>
 
 <p align="center">
-  <a href="#-visual-showcase">Screenshots</a> ·
-  <a href="#-architecture">Architecture</a> ·
-  <a href="#-phone--tablet-features">Features</a> ·
-  <a href="#-security--privacy-hardening">Security</a> ·
-  <a href="#-download-apk-github-actions">Download APK</a> ·
-  <a href="#-build-locally">Build</a>
+  <a href="https://crimson-browser.netlify.app/"><b>🌐 Official Website</b></a> ·
+  <a href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"><b>⬇ Download v1.0.0 APK</b></a> ·
+  <a href="https://crimson-browser.netlify.app/#film">Watch 55s Film</a> ·
+  <a href="https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml">Leave a Review</a> ·
+  <a href="#visual-showcase">Screenshots</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#security--privacy-hardening">Security</a>
 </p>
 
 ---

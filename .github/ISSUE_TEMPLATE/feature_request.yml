@@ -1,0 +1,23 @@
+name: "Feature Request"
+description: "Suggest an idea to make Crimson Browser better on phone or tablet."
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like Crimson Browser to do?
+      placeholder: "Describe the feature and why it would help you..."
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where would it help most?
+      options:
+        - "Phone"
+        - "Tablet / Foldable"
+        - "Both"
+        - "Extensions / MCP"
+    validations:
+      required: false

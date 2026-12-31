@@ -1,0 +1,5 @@
+Contact: https://github.com/nandandas2407-web/crimson-browser/issues/new?template=bug_report.yml
+Preferred-Languages: en
+Canonical: https://crimson-browser.netlify.app/.well-known/security.txt
+Policy: https://github.com/nandandas2407-web/crimson-browser#security--privacy-hardening
+Expires: 2027-12-31T23:59:59.000Z

@@ -1,0 +1,36 @@
+name: "Bug Report"
+description: "Report a crash, layout issue, or broken website in Crimson Browser."
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce it.
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Which engine were you using?
+      options:
+        - "Native Worker (Blood)"
+        - "System WebView"
+        - "Both / Not sure"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version & App version
+      placeholder: "e.g. OnePlus 12 / Android 15 / Crimson v1.0.0"
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostics or URL (optional)
+      description: Paste non-sensitive diagnostics from the 404/error page if applicable.
+    validations:
+      required: false

@@ -1,0 +1,59 @@
+name: "User Review & Rating"
+description: "Share an honest review of Crimson Browser on your Android phone or tablet."
+title: "[Review] "
+labels: ["review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying **Crimson Browser**! Honest reviews help other Android users discover what works well and tell us what to improve next.
+        *(Note: Please don't share passwords, private URLs, or personal details.)*
+  - type: dropdown
+    id: rating
+    attributes:
+      label: Star rating
+      description: How would you rate Crimson Browser overall?
+      options:
+        - "★★★★★ (5/5)"
+        - "★★★★☆ (4/5)"
+        - "★★★☆☆ (3/5)"
+        - "★★☆☆☆ (2/5)"
+        - "★☆☆☆☆ (1/5)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android version
+      placeholder: "e.g. Pixel 8 / Android 15, Galaxy Tab S9 / Android 14"
+    validations:
+      required: false
+  - type: dropdown
+    id: favorite
+    attributes:
+      label: Favorite feature
+      options:
+        - "Dual-engine toggle (Native + WebView)"
+        - "Privacy Shield & ad/tracker blocking"
+        - "Reader Mode (themes, TTS, offline)"
+        - "Tablet workspace & split panel"
+        - "ZIP extensions & tools"
+        - "Local MCP control for AI agents"
+        - "Other"
+    validations:
+      required: false
+  - type: textarea
+    id: summary
+    attributes:
+      label: Your review
+      description: What did you like, and what could be better?
+      placeholder: "Write a few honest sentences about your experience..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Website display
+      options:
+        - label: "It's okay to feature this public review on crimson-browser.netlify.app"
+          required: false

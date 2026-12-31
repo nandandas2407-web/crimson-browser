@@ -362,3 +362,180 @@
     faqAccordion.addEventListener("toggle", syncFaqButton, { capture: true });
   }
 })();
+
+/* ==========================================================================
+   Live Release Downloads, SHA-256 Copy, Real GitHub Reviews, Share & Sticky Bar
+   ========================================================================== */
+(() => {
+  "use strict";
+
+  const RELEASES_API =
+    "https://api.github.com/repos/nandandas2407-web/crimson-browser/releases/tags/v1.0.0";
+  const REVIEWS_API =
+    "https://api.github.com/repos/nandandas2407-web/crimson-browser/issues?labels=review&state=all&per_page=6";
+
+  // 1. Live release download count (real GitHub Release counter)
+  const dlNodes = document.querySelectorAll("[data-gh-downloads]");
+  if (dlNodes.length > 0 && "fetch" in window) {
+    fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data || !Array.isArray(data.assets)) return;
+        const total = data.assets.reduce((acc, a) => acc + (a.download_count || 0), 0);
+        if (total < 1) return;
+        const label = total === 1 ? "1 download" : `${total.toLocaleString()} downloads`;
+        for (const el of dlNodes) {
+          el.textContent = label;
+          el.hidden = false;
+        }
+      })
+      .catch(() => {});
+  }
+
+  // 2. Copy APK SHA-256 checksum
+  const copyShaBtn = document.getElementById("copy-sha-btn");
+  const shaEl = document.getElementById("apk-sha256");
+  if (copyShaBtn && shaEl) {
+    copyShaBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(shaEl.textContent.trim());
+        copyShaBtn.textContent = "Copied";
+        window.setTimeout(() => {
+          copyShaBtn.textContent = "Copy checksum";
+        }, 1800);
+      } catch (_) {
+        copyShaBtn.textContent = "Select text";
+      }
+    });
+  }
+
+  // 3. Load real public reviews submitted via GitHub Issue Form (label: review)
+  const feed = document.getElementById("reviews-feed");
+  function parseField(body, heading) {
+    const re = new RegExp(`###\\s*${heading}\\s*\\n+([^#]+)`, "i");
+    const m = (body || "").match(re);
+    if (!m) return "";
+    const val = m[1].trim();
+    return val === "_No response_" ? "" : val;
+  }
+
+  function escapeText(str) {
+    const div = document.createElement("div");
+    div.textContent = str;
+    return div.textContent;
+  }
+
+  if (feed && "fetch" in window) {
+    fetch(REVIEWS_API, { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((issues) => {
+        if (!Array.isArray(issues) || issues.length === 0) return;
+        const valid = issues.filter((it) => !it.pull_request && (it.body || "").trim().length > 0);
+        if (valid.length === 0) return;
+
+        const frag = document.createDocumentFragment();
+        for (const item of valid) {
+          const ratingRaw = parseField(item.body, "Star rating");
+          const stars = ratingRaw.match(/★+/);
+          const device = parseField(item.body, "Device & Android version");
+          const summary = parseField(item.body, "Your review") || item.body.slice(0, 260);
+          const consent = /\[[xX]\]\s*It's okay to feature/.test(item.body || "");
+          if (!consent) continue;
+
+          const card = document.createElement("article");
+          card.className = "review-card";
+
+          const head = document.createElement("div");
+          head.className = "review-card-head";
+          const starEl = document.createElement("span");
+          starEl.className = "review-stars";
+          starEl.textContent = stars ? stars[0] : "★";
+          head.appendChild(starEl);
+          if (device) {
+            const devEl = document.createElement("span");
+            devEl.className = "review-device";
+            devEl.textContent = escapeText(device.slice(0, 40));
+            head.appendChild(devEl);
+          }
+
+          const bodyEl = document.createElement("p");
+          bodyEl.className = "review-text";
+          bodyEl.textContent = escapeText(summary.slice(0, 320));
+
+          const authorEl = document.createElement("div");
+          authorEl.className = "review-author";
+          const link = document.createElement("a");
+          link.href = item.html_url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          const user = item.user && item.user.login ? `@${item.user.login}` : "GitHub user";
+          link.textContent = `${user} · Read on GitHub →`;
+          authorEl.appendChild(link);
+
+          card.appendChild(head);
+          card.appendChild(bodyEl);
+          card.appendChild(authorEl);
+          frag.appendChild(card);
+        }
+
+        if (frag.childNodes.length > 0) {
+          feed.innerHTML = "";
+          feed.appendChild(frag);
+        }
+      })
+      .catch(() => {});
+  }
+
+  // 4. Share bar (native Web Share API + copy link)
+  const nativeShareBtn = document.getElementById("native-share-btn");
+  if (nativeShareBtn && typeof navigator.share === "function") {
+    nativeShareBtn.hidden = false;
+    nativeShareBtn.addEventListener("click", () => {
+      navigator
+        .share({
+          title: "Crimson Browser — Fast, Private Android Browser",
+          text: "Free, open-source dual-engine browser for Android phones & tablets with ad blocking, Reader Mode, extensions & local MCP.",
+          url: "https://crimson-browser.netlify.app/"
+        })
+        .catch(() => {});
+    });
+  }
+
+  const copySiteBtn = document.getElementById("copy-site-link-btn");
+  if (copySiteBtn) {
+    copySiteBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText("https://crimson-browser.netlify.app/");
+        copySiteBtn.textContent = "Link copied";
+        window.setTimeout(() => {
+          copySiteBtn.textContent = "Copy link";
+        }, 1800);
+      } catch (_) {
+        copySiteBtn.textContent = "Copy URL";
+      }
+    });
+  }
+
+  // 5. Dismissible sticky mobile download bar after scrolling past hero
+  const stickyCta = document.getElementById("sticky-cta");
+  const stickyDismiss = document.getElementById("sticky-dismiss");
+  let dismissed = false;
+  if (stickyCta) {
+    const syncSticky = () => {
+      if (dismissed || window.innerWidth > 780) {
+        stickyCta.hidden = true;
+        return;
+      }
+      stickyCta.hidden = window.scrollY < 460;
+    };
+    syncSticky();
+    window.addEventListener("scroll", syncSticky, { passive: true });
+    window.addEventListener("resize", syncSticky);
+    if (stickyDismiss) {
+      stickyDismiss.addEventListener("click", () => {
+        dismissed = true;
+        stickyCta.hidden = true;
+      });
+    }
+  }
+})();

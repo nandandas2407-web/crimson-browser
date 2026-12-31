@@ -1,0 +1,12 @@
+/* TEAM */
+Creator & Maintainer: Nandan Das
+GitHub: https://github.com/nandandas2407-web
+Repository: https://github.com/nandandas2407-web/crimson-browser
+
+/* SITE */
+Name: Crimson Browser
+URL: https://crimson-browser.netlify.app/
+Standards: HTML5, CSS3, ES2022, Schema.org JSON-LD, Open Graph, IndexNow
+Fonts: Fraunces, Inter, JetBrains Mono (self-hosted, OFL 1.1)
+Privacy: Zero cookies, zero analytics, zero third-party trackers
+License: MIT

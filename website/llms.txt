@@ -1,0 +1,24 @@
+# Crimson Browser
+
+> Crimson Browser is a free, open-source, privacy-hardened dual-engine browser for Android phones and tablets (Android 9+, API 28–35, arm64-v8a). Built by Nandan Das (@nandandas2407-web) under the MIT License.
+
+## Primary Links
+
+- [Official Website](https://crimson-browser.netlify.app/): Overview, 55-second launch film, screenshots, dual-engine comparison, MCP setup, and direct APK download.
+- [Direct APK Download (v1.0.0)](https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk): Signed arm64-v8a debug APK (25.0 MB, SHA-256 `5f00fb041c63dec83ecb6cbdb5b1878fb38e571af7e5894b5ad1f6390bd74502`).
+- [GitHub Repository](https://github.com/nandandas2407-web/crimson-browser): Complete Android app and native engine source code.
+- [GitHub Releases](https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0): Official releases and checksums.
+- [User Reviews & Feedback](https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml): Submit a review or rating.
+
+## Key Features
+
+- **Dual-Engine Per Tab**: Process-isolated native worker engine paired with a one-tap hardened Android System WebView toggle for DRM video, passkeys, banking, and heavy web apps.
+- **Privacy by Default**: HTTPS-First mode, on-device Safe Browsing guard, shared ad/tracker/cryptominer blocker with per-site toggles, isolated private tabs with optional `FLAG_SECURE`, `allowBackup="false"`, and one-tap Burn button.
+- **Phone & Tablet Native UX**: Movable top/bottom pill omnibox on phones (gesture-bar safe), live horizontal tab strip and side-by-side split panel on tablets (`sw600dp+`), tab groups, tab search, inline field typing, and smooth scrolling.
+- **Reader Mode**: Light, Sepia, Midnight, and OLED Black themes, adjustable text size, reading time, word count, offline article saving, text-to-speech, and translation.
+- **Extensions & Tools**: `.zip` extension support with `manifest.json` and permission prompts, copyable extension builder guide, inspect/extraction tools, Downloads manager with pause/retry/open, bookmark folders with JSON import/export, and encrypted sync.
+- **Opt-In Local MCP Server**: Streamable HTTP server at `http://127.0.0.1:9222/mcp` (off by default, loopback only via `adb forward`, random bearer token, rejects browser `Origin` headers, never exposes private tabs/cookies/passwords, visible Agent connected bar with Stop button, asks before submitting forms or purchasing).
+
+## Security Disclosure
+
+The bundled native engine is pre-alpha and its custom TLS stack has not yet undergone a third-party security audit. Users should switch any tab to System WebView in one tap for banking, authentication, or sensitive sessions.
