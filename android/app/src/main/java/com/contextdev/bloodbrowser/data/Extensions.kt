@@ -176,19 +176,42 @@ Create an extension that: <DESCRIBE YOUR EXTENSION IDEA HERE>"""
         if (!ext.enabled) return false
         if (url.isBlank() || url.startsWith("blood://") || url.startsWith("about:")) return false
         if (ext.matches.isEmpty() || ext.matches.any { it == "*" || it == "<all_urls>" }) return true
-        val host = SiteLogos.extractHost(url)
-        return ext.matches.any { raw ->
-            val p = raw.trim().lowercase()
-                .removePrefix("https://").removePrefix("http://").substringBefore('/')
-            when {
-                p.isEmpty() || p == "*" -> true
-                p.startsWith("*.") -> {
-                    val suffix = p.removePrefix("*.")
-                    host == suffix || host.endsWith(".$suffix")
-                }
-                else -> host == p || host.endsWith(".$p")
-            }
+        val parsed = try { java.net.URI(url) } catch (_: Exception) { null }
+        val scheme = parsed?.scheme?.lowercase() ?: url.substringBefore("://", "https").lowercase()
+        val host = parsed?.host?.lowercase() ?: SiteLogos.extractHost(url)
+        val pathAndQuery = buildString {
+            append(parsed?.rawPath?.ifEmpty { "/" } ?: "/")
+            parsed?.rawQuery?.let { append('?').append(it) }
         }
+        return ext.matches.any { raw ->
+            matchesPattern(raw.trim(), scheme, host, pathAndQuery)
+        }
+    }
+
+    internal fun matchesPattern(patternRaw: String, scheme: String, host: String, pathAndQuery: String): Boolean {
+        val pattern = patternRaw.trim()
+        if (pattern.isEmpty() || pattern == "*" || pattern == "<all_urls>") return true
+        val hasScheme = pattern.contains("://")
+        val schemePart = if (hasScheme) pattern.substringBefore("://").lowercase() else "*"
+        if (schemePart != "*" && schemePart != scheme) return false
+
+        val rest = if (hasScheme) pattern.substringAfter("://") else pattern
+        val slashIdx = rest.indexOf('/')
+        val hostPattern = (if (slashIdx >= 0) rest.substring(0, slashIdx) else rest).lowercase().substringBefore(':')
+        val pathPattern = if (slashIdx >= 0) rest.substring(slashIdx) else "/*"
+
+        val hostOk = when {
+            hostPattern.isEmpty() || hostPattern == "*" -> true
+            hostPattern.startsWith("*.") -> {
+                val suffix = hostPattern.removePrefix("*.")
+                host == suffix || host.endsWith(".$suffix")
+            }
+            else -> host == hostPattern || host.endsWith(".$hostPattern")
+        }
+        if (!hostOk) return false
+        if (pathPattern.isEmpty() || pathPattern == "/*" || pathPattern == "*") return true
+        val regex = Regex("^" + pathPattern.split('*').joinToString(".*") { Regex.escape(it) } + "$")
+        return regex.matches(pathAndQuery)
     }
 
     fun buildInjectionScript(ext: CrimsonExtension): String {
@@ -267,6 +290,119 @@ Create an extension that: <DESCRIBE YOUR EXTENSION IDEA HERE>"""
             builtIn = false,
             js = trimmed
         )
+    }
+
+    /**
+     * Parses a `.zip` extension archive containing a `manifest.json` (Crimson v1 or WebExtension MV2/MV3)
+     * plus referenced content script `.js` and `.css` files. Rejects path traversal and oversized entries.
+     */
+    fun parseZipExtension(input: java.io.InputStream, fallbackName: String = "ZIP Extension"): CrimsonExtension? {
+        val maxEntryBytes = 512 * 1024
+        val maxTotalBytes = 4 * 1024 * 1024
+        var total = 0
+        val files = LinkedHashMap<String, String>()
+        java.util.zip.ZipInputStream(input).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                if (!entry.isDirectory) {
+                    val rawName = entry.name.replace('\\', '/').trimStart('/')
+                    if (rawName.contains("..") || rawName.startsWith('/')) {
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                        continue
+                    }
+                    val ext = rawName.substringAfterLast('.', "").lowercase()
+                    if (ext == "json" || ext == "js" || ext == "css") {
+                        val buf = java.io.ByteArrayOutputStream()
+                        val tmp = ByteArray(4096)
+                        var readBytes = 0
+                        while (true) {
+                            val n = zis.read(tmp)
+                            if (n <= 0) break
+                            readBytes += n
+                            total += n
+                            if (readBytes > maxEntryBytes || total > maxTotalBytes) {
+                                return null
+                            }
+                            buf.write(tmp, 0, n)
+                        }
+                        files[rawName] = String(buf.toByteArray(), Charsets.UTF_8)
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        val manifestKey = files.keys.firstOrNull { it == "manifest.json" }
+            ?: files.keys.firstOrNull { it.endsWith("/manifest.json") }
+            ?: return null
+        val prefix = if (manifestKey.contains('/')) manifestKey.substringBeforeLast('/') + "/" else ""
+        val manifest = try { JSONObject(files[manifestKey] ?: return null) } catch (_: Exception) { return null }
+
+        val name = manifest.optString("name").ifBlank { fallbackName }
+        val id = manifest.optString("id").ifBlank {
+            name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') + "-" + UUID.randomUUID().toString().take(4)
+        }
+        val permissions = mutableListOf<String>()
+        manifest.optJSONArray("permissions")?.toStringList()?.let { permissions.addAll(it) }
+        manifest.optJSONArray("host_permissions")?.toStringList()?.let { permissions.addAll(it) }
+
+        val matches = mutableListOf<String>()
+        manifest.optJSONArray("matches")?.toStringList()?.let { matches.addAll(it) }
+        val cssParts = mutableListOf<String>()
+        val jsParts = mutableListOf<String>()
+        manifest.optString("css").takeIf { it.isNotBlank() }?.let { cssParts.add(it) }
+        manifest.optString("js").takeIf { it.isNotBlank() }?.let { jsParts.add(it) }
+        var runAt = manifest.optString("run_at", "document_end")
+
+        val contentScripts = manifest.optJSONArray("content_scripts")
+        if (contentScripts != null) {
+            for (i in 0 until contentScripts.length()) {
+                val cs = contentScripts.optJSONObject(i) ?: continue
+                cs.optJSONArray("matches")?.toStringList()?.let { matches.addAll(it) }
+                if (i == 0 && cs.has("run_at")) runAt = cs.optString("run_at", runAt)
+                cs.optJSONArray("css")?.toStringList()?.forEach { rel ->
+                    val content = files[prefix + rel.trimStart('/')] ?: files[rel.trimStart('/')]
+                    if (!content.isNullOrBlank()) cssParts.add(content)
+                }
+                cs.optJSONArray("js")?.toStringList()?.forEach { rel ->
+                    val content = files[prefix + rel.trimStart('/')] ?: files[rel.trimStart('/')]
+                    if (!content.isNullOrBlank()) jsParts.add(content)
+                }
+            }
+        }
+
+        return CrimsonExtension(
+            id = id,
+            name = name,
+            version = manifest.optString("version", "1.0.0"),
+            description = manifest.optString("description", "ZIP extension"),
+            author = manifest.optString("author", "ZIP Package"),
+            iconKey = manifest.optString("icon", "default"),
+            matches = matches.distinct().ifEmpty { listOf("*") },
+            permissions = permissions.distinct().ifEmpty { listOf("activeTab", "scripting") },
+            runAt = runAt,
+            enabled = true,
+            builtIn = false,
+            css = cssParts.joinToString("\n"),
+            js = jsParts.joinToString("\n"),
+            blockHosts = manifest.optJSONArray("block_hosts")?.toStringList() ?: emptyList()
+        )
+    }
+
+    fun formatPermissionSummary(ext: CrimsonExtension): String = buildString {
+        append("Name: ").append(ext.name).append(" v").append(ext.version).append('\n')
+        append("Sites: ").append(ext.matches.joinToString(", ")).append('\n')
+        append("Permissions: ").append(ext.permissions.ifEmpty { listOf("none") }.joinToString(", "))
+        if (ext.blockHosts.isNotEmpty()) {
+            append("\nBlocks hosts: ").append(ext.blockHosts.size)
+        }
+        if (ext.js.isNotBlank()) {
+            append("\n• Can run JavaScript on matching pages")
+        }
+        if (ext.css.isNotBlank()) {
+            append("\n• Can restyle matching pages with CSS")
+        }
     }
 
     private fun JSONArray.toStringList(): List<String> {

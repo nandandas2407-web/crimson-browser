@@ -80,10 +80,64 @@ object ReaderSheet {
             applyPalette()
         }
         bar.addView(themeBtn)
+        var tts: android.speech.tts.TextToSpeech? = null
+        var speaking = false
+        val speakBtn = BrowserUiKit.actionChip(context, "Listen") {}
+        speakBtn.setOnClickListener {
+            if (speaking) {
+                tts?.stop()
+                speaking = false
+                speakBtn.text = "Listen"
+                return@setOnClickListener
+            }
+            val clean = markdownContent.replace(Regex("[#*_`>\\[\\]]"), " ").take(3800)
+            if (tts == null) {
+                tts = android.speech.tts.TextToSpeech(context) { status ->
+                    if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        tts?.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "crimson-reader")
+                        speaking = true
+                        speakBtn.text = "Stop"
+                    } else {
+                        android.widget.Toast.makeText(context, "Text-to-speech unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } else {
+                tts?.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "crimson-reader")
+                speaking = true
+                speakBtn.text = "Stop"
+            }
+        }
+        bar.addView(speakBtn)
+        bar.addView(BrowserUiKit.actionChip(context, "Offline") {
+            try {
+                val dir = java.io.File(context.filesDir, "offline-reading").apply { mkdirs() }
+                val safeName = title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40).ifBlank { "article" }
+                val f = java.io.File(dir, "$safeName-${System.currentTimeMillis() / 1000}.md")
+                f.writeText("# $title\n\n$markdownContent")
+                android.widget.Toast.makeText(context, "Saved offline: ${f.name}", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "Offline save failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        })
+        bar.addView(BrowserUiKit.actionChip(context, "Translate") {
+            val encoded = java.net.URLEncoder.encode(markdownContent.take(1500), "UTF-8")
+            try {
+                context.startActivity(
+                    android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://translate.google.com/?sl=auto&tl=en&text=$encoded")
+                    )
+                )
+            } catch (_: Exception) {}
+        })
         bar.addView(BrowserUiKit.actionChip(context, "Share") {
             ShareUtil.shareText(context, title, markdownContent)
         })
-        root.addView(bar)
+        val barScroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        barScroll.addView(bar)
+        root.addView(barScroll)
 
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -99,6 +153,11 @@ object ReaderSheet {
         scroll.addView(inner)
         root.addView(scroll)
 
+        dlg.setOnDismissListener {
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
+        }
         applyPalette()
         dlg.setContentView(root)
         BrowserUiKit.applySheetInsets(dlg, root)

@@ -3,23 +3,31 @@ package com.contextdev.bloodbrowser.ui
 import android.content.Context
 import android.graphics.Typeface
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.contextdev.bloodbrowser.R
 import com.contextdev.bloodbrowser.data.BrowserDb
+import com.contextdev.bloodbrowser.data.DownloadEntry
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import java.io.File
 
 object DownloadsSheet {
-    fun show(context: Context, db: BrowserDb) {
+    fun show(
+        context: Context,
+        db: BrowserDb,
+        onRetry: ((DownloadEntry) -> Unit)? = null,
+        onTogglePause: ((DownloadEntry) -> Unit)? = null
+    ) {
         val dlg = BottomSheetDialog(context)
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(ContextCompat.getColor(context, R.color.surface_bg))
             setPadding(0, BrowserUiKit.dp(context, 8), 0, BrowserUiKit.dp(context, 20))
         }
-        root.addView(BrowserUiKit.header(context, "Downloads"))
+        root.addView(BrowserUiKit.header(context, "Downloads", "Private tab downloads are never saved here"))
 
         val listHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -37,7 +45,7 @@ object DownloadsSheet {
             val items = db.getDownloads()
             if (items.isEmpty()) {
                 listHost.addView(TextView(context).apply {
-                    text = "No downloads yet. Save a PDF, screenshot, or download a file to see it here."
+                    text = "No downloads yet. Downloaded files and screenshots appear here with progress, pause, retry, and open controls."
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                     setPadding(0, BrowserUiKit.dp(context, 24), 0, BrowserUiKit.dp(context, 24))
                 })
@@ -57,24 +65,56 @@ object DownloadsSheet {
                     text = d.fileName
                     textSize = 14f
                     setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
                     setTextColor(ContextCompat.getColor(context, R.color.text_primary))
                 })
+                val statusLower = d.status.lowercase()
+                val progressMatch = Regex("(\\d{1,3})%").find(d.status)
+                val progressPct = progressMatch?.groupValues?.get(1)?.toIntOrNull()
+                    ?: if (statusLower.contains("complete") || statusLower.contains("saved")) 100 else 0
                 row.addView(TextView(context).apply {
                     text = "${d.status} · ${formatSize(d.sizeBytes)} · ${d.mimeType}"
                     textSize = 11f
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                 })
+                if (progressPct in 0..99 || statusLower.contains("download") || statusLower.contains("pause")) {
+                    row.addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 100
+                        progress = progressPct.coerceIn(0, 100)
+                        isIndeterminate = progressPct == 0 && statusLower.contains("download")
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            BrowserUiKit.dp(context, 6)
+                        ).apply { topMargin = BrowserUiKit.dp(context, 6) }
+                    })
+                }
                 val actions = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     setPadding(0, BrowserUiKit.dp(context, 6), 0, 0)
                 }
                 val file = File(d.filePath)
-                actions.addView(BrowserUiKit.actionChip(context, "Open") {
-                    if (file.exists()) ShareUtil.openFile(context, file, d.mimeType)
-                })
-                actions.addView(BrowserUiKit.actionChip(context, "Share") {
-                    if (file.exists()) ShareUtil.shareFile(context, file, d.mimeType)
-                })
+                if (file.exists() && file.length() > 0) {
+                    actions.addView(BrowserUiKit.actionChip(context, "Open") {
+                        ShareUtil.openFile(context, file, d.mimeType)
+                    })
+                    actions.addView(BrowserUiKit.actionChip(context, "Share") {
+                        ShareUtil.shareFile(context, file, d.mimeType)
+                    })
+                }
+                if (onTogglePause != null && (statusLower.contains("download") || statusLower.contains("pause"))) {
+                    val label = if (statusLower.contains("pause")) "Resume" else "Pause"
+                    actions.addView(BrowserUiKit.actionChip(context, label) {
+                        onTogglePause(d)
+                        render()
+                    })
+                }
+                if (onRetry != null && d.url.startsWith("http") && (statusLower.contains("fail") || statusLower.contains("cancel") || !file.exists())) {
+                    actions.addView(BrowserUiKit.actionChip(context, "Retry") {
+                        onRetry(d)
+                        Toast.makeText(context, "Retrying ${d.fileName}…", Toast.LENGTH_SHORT).show()
+                        dlg.dismiss()
+                    })
+                }
                 actions.addView(BrowserUiKit.actionChip(context, "Delete") {
                     if (file.exists()) file.delete()
                     db.removeDownload(d.id)
@@ -88,7 +128,7 @@ object DownloadsSheet {
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                BrowserUiKit.dp(context, 380)
+                BrowserUiKit.dp(context, 420)
             )
         }
         scroll.addView(listHost)

@@ -289,6 +289,59 @@ object SettingsSheet {
         toggle(R.drawable.ic_cookie, "#D97706", "Block third-party cookies", "Strict cross-site cookie policy in WebView mode", prefs.blockThirdPartyCookies) { prefs.blockThirdPartyCookies = it }
         toggle(R.drawable.ic_eye_off, "#A855F7", "Block private screenshots", "Enables FLAG_SECURE for incognito tabs", prefs.blockPrivateScreenshots) { prefs.blockPrivateScreenshots = it }
         toggle(R.drawable.ic_data_saver, "#22C55E", "Data saver", "Signals reduced data usage to Blood engine", prefs.saveData) { prefs.saveData = it }
+        toggle(R.drawable.ic_https_lock, "#0EA5E9", "Password manager autofill", "Use Android Credential Manager to save & fill logins", prefs.passwordAutofillEnabled) { prefs.passwordAutofillEnabled = it }
+        toggle(R.drawable.ic_refresh, "#10B981", "Auto-update ad-block lists", "Refreshes extra filter lists in the background", prefs.adBlockAutoUpdate) { prefs.adBlockAutoUpdate = it }
+
+        section("AI Agent (MCP Server)")
+        toggle(
+            R.drawable.ic_devtools,
+            "#EF4444",
+            "Enable local MCP server",
+            "Streamable HTTP on 127.0.0.1:${prefs.mcpPort}/mcp (use adb forward). Off by default.",
+            prefs.mcpEnabled
+        ) { enabled ->
+            if (enabled) prefs.ensureMcpToken()
+            prefs.mcpEnabled = enabled
+        }
+        picker(R.drawable.ic_proxy, "#3B82F6", "MCP loopback port", prefs.mcpPort.toString()) { v ->
+            val input = EditText(context).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText(prefs.mcpPort.toString())
+            }
+            AlertDialog.Builder(context)
+                .setTitle("MCP port (127.0.0.1 only)")
+                .setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    val p = input.text.toString().toIntOrNull()
+                    if (p != null && p in 1024..65535) {
+                        prefs.mcpPort = p
+                        v.text = p.toString()
+                        onSettingsChanged()
+                    }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        picker(R.drawable.ic_safe_browse, "#8B5CF6", "MCP bearer token", prefs.mcpToken.take(10).ifBlank { "Not generated" } + if (prefs.mcpToken.length > 10) "…" else "") { v ->
+            val token = prefs.ensureMcpToken()
+            val setupCmd = "adb forward tcp:${prefs.mcpPort} tcp:${prefs.mcpPort}\n" +
+                "URL: http://127.0.0.1:${prefs.mcpPort}/mcp\n" +
+                "Header: Authorization: Bearer $token"
+            AlertDialog.Builder(context)
+                .setTitle("MCP Bearer Token")
+                .setMessage(setupCmd)
+                .setPositiveButton("Copy token") { _, _ ->
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("MCP Token", token))
+                    android.widget.Toast.makeText(context, "Token copied", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .setNeutralButton("Regenerate") { _, _ ->
+                    val fresh = prefs.regenerateMcpToken()
+                    v.text = fresh.take(10) + "…"
+                    onSettingsChanged()
+                    android.widget.Toast.makeText(context, "Token rotated", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
 
         section("Network & Advanced")
         picker(R.drawable.ic_proxy, "#06B6D4", "Proxy (HTTP/SOCKS5)", prefs.proxyUrl.ifBlank { "None" }) { v ->

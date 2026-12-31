@@ -125,17 +125,14 @@ data class MenuCallbacks(
     val onBloodTools: () -> Unit,
     val onInspectElement: () -> Unit,
     val onExtensions: () -> Unit,
-    val onUploadFile: () -> Unit,
     val onFindInPage: () -> Unit,
     val onToggleDesktop: () -> Unit,
-    val onToggleForceDark: () -> Unit,
     val onToggleAdBlockForSite: () -> Unit,
-    val onSavePdf: () -> Unit,
+    val onSiteSettings: () -> Unit,
     val onSaveScreenshot: () -> Unit,
     val onAddToReadingList: () -> Unit,
     val onAddShortcut: () -> Unit,
     val onPrivacyShield: () -> Unit,
-    val onTypeInPage: () -> Unit,
     val onSettings: () -> Unit
 )
 
@@ -151,7 +148,6 @@ object MenuSheet {
         context: Context,
         tab: BrowserTab,
         bookmarked: Boolean,
-        forceDark: Boolean,
         adBlockActive: Boolean,
         cb: MenuCallbacks
     ) {
@@ -236,7 +232,7 @@ object MenuSheet {
             useDefaultMargins = false
         }
 
-        // Perfectly balanced 7×3 = 21 items with unique SVG icons!
+        // Balanced 6×3 = 18 items with unique SVG icons
         val items = listOf(
             MenuTile("New tab", R.drawable.ic_add, onClick = cb.onNewTab),
             MenuTile("Private tab", R.drawable.ic_incognito, onClick = cb.onNewPrivateTab),
@@ -252,7 +248,6 @@ object MenuSheet {
             MenuTile("Crimson tools", R.drawable.ic_devtools, highlight = true, onClick = cb.onBloodTools),
             MenuTile("Inspect", R.drawable.ic_inspect, highlight = true, onClick = cb.onInspectElement),
             MenuTile("Extensions", R.drawable.ic_extension, highlight = true, onClick = cb.onExtensions),
-            MenuTile("Upload file", R.drawable.ic_upload, onClick = cb.onUploadFile),
             MenuTile("Find in page", R.drawable.ic_find, onClick = cb.onFindInPage),
             MenuTile(
                 if (tab.isDesktop) "Mobile site" else "Desktop site",
@@ -260,20 +255,14 @@ object MenuSheet {
                 onClick = cb.onToggleDesktop
             ),
             MenuTile(
-                if (forceDark) "Light pages" else "Dark pages",
-                R.drawable.ic_dark_mode,
-                onClick = cb.onToggleForceDark
-            ),
-            MenuTile(
                 if (adBlockActive) "Shield: ON" else "Shield: OFF",
                 R.drawable.ic_shield,
                 onClick = cb.onToggleAdBlockForSite
             ),
-            MenuTile("Save PDF", R.drawable.ic_pdf, onClick = cb.onSavePdf),
+            MenuTile("Site settings", R.drawable.ic_safe_browse, onClick = cb.onSiteSettings),
             MenuTile("Screenshot", R.drawable.ic_screenshot, onClick = cb.onSaveScreenshot),
             MenuTile("Read later", R.drawable.ic_reading_list, onClick = cb.onAddToReadingList),
-            MenuTile("Type in page", R.drawable.ic_keyboard, onClick = cb.onTypeInPage),
-            MenuTile("Privacy shield", R.drawable.ic_safe_browse, onClick = cb.onPrivacyShield),
+            MenuTile("Privacy shield", R.drawable.ic_https_lock, onClick = cb.onPrivacyShield),
             MenuTile("Settings", R.drawable.ic_settings, onClick = cb.onSettings)
         )
 

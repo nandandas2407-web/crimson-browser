@@ -135,7 +135,7 @@ priv fn is_editable_element(page: web.Page, n: base.NodeId) -> (bool, str, str, 
     let ce = std.text.ascii_lower_str(web.Element_get_attribute(page.host.doc, n, "contenteditable") ?? "")
     let role = std.text.ascii_lower_str(web.Element_get_attribute(page.host.doc, n, "role") ?? "")
     let non_text = itype == "checkbox" || itype == "radio" || itype == "button" || itype == "submit" || itype == "reset" || itype == "image" || itype == "hidden" || itype == "file" || itype == "range" || itype == "color"
-    let editable = (tag == "input" && !non_text) || tag == "textarea" || ce == "true" || ce == "" && web.Element_has_attribute(page.host.doc, n, "contenteditable") || role == "textbox" || role == "searchbox" || role == "combobox"
+    let editable = (tag == "input" && !non_text) || tag == "textarea" || ce == "true" || (ce == "" && web.Element_has_attribute(page.host.doc, n, "contenteditable")) || role == "textbox" || role == "searchbox" || role == "combobox"
     (editable, tag, itype, val, ph)
 }
 
@@ -470,20 +470,32 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             }
             std.json.encode(page_meta(page, true))
         }
+        "scroll_to" => {
+            page.host.view.scroll.x = std.f32.max(0.0, cmd.scroll_x)
+            page.host.view.scroll.y = std.f32.max(0.0, cmd.scroll_y)
+            std.json.encode(page_meta(page, true))
+        }
         "type" | "type_render" => {
-            if cmd.clear {
-                page.press("Control+a") catch { web.LoadError { .. } => {} }
-                page.press("Backspace") catch { web.LoadError { .. } => {} }
-            }
             if cmd.x >= 0.0 && cmd.y >= 0.0 {
-                page.type_at(cmd.x, cmd.y, cmd.text) catch {
+                page.click_at(cmd.x, cmd.y) catch {
                     web.LoadError { kind, message } => {
                         return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                     }
                 }
-            } else if !cmd.text.is_empty() {
-                let _ = page.evaluate("(function(v){var e=document.activeElement;if(!e)return false;if('value' in e){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}return false;})(\"${json_esc(cmd.text)}\")") catch {
-                    web.ScriptError { .. } => ""
+            }
+            if cmd.clear {
+                page.press("Control+a") catch { web.LoadError { .. } => {} }
+                page.press("Backspace") catch { web.LoadError { .. } => {} }
+            }
+            if !cmd.text.is_empty() {
+                if cmd.clear {
+                    let _ = page.evaluate("(function(v){var e=document.activeElement;if(!e)return false;if('value' in e){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}if(e.isContentEditable){e.textContent=v;e.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;})(\"${json_esc(cmd.text)}\")") catch {
+                        web.ScriptError { .. } => ""
+                    }
+                } else {
+                    let _ = page.evaluate("(function(v){var e=document.activeElement;if(!e)return false;if('value' in e && typeof e.selectionStart==='number'){var s=e.selectionStart,t=e.selectionEnd;e.value=e.value.slice(0,s)+v+e.value.slice(t);var p=s+v.length;try{e.setSelectionRange(p,p);}catch(_){}e.dispatchEvent(new Event('input',{bubbles:true}));return true;}if('value' in e){e.value=(e.value||'')+v;e.dispatchEvent(new Event('input',{bubbles:true}));return true;}if(e.isContentEditable){e.textContent=(e.textContent||'')+v;e.dispatchEvent(new Event('input',{bubbles:true}));return true;}return false;})(\"${json_esc(cmd.text)}\")") catch {
+                        web.ScriptError { .. } => ""
+                    }
                 }
             }
             if cmd.submit {
@@ -505,18 +517,22 @@ priv fn handle_command(mut page: web.Page, cmd: Command) -> str needs { std.sys.
             let info = inspect_node_json(mut page, cmd.x, cmd.y)
             std.json.encode(page_meta(page, true, info))
         }
-        "press" => {
+        "press" | "press_render" => {
             page.press(cmd.key) catch {
                 web.LoadError { kind, message } => {
                     return std.json.encode(page_meta(page, false, "", message, load_err_kind(kind)))
                 }
             }
-            let _ = page.pump(web.deadline_in(250))
+            let _ = page.pump(web.deadline_in(if cmd.cmd == "press_render" { 150 } else { 250 }))
             if !(page.host.view.phase is .Complete | .Failed) {
                 page.wait(.Load, 15_000) catch { web.LoadError { message, .. } => page.host.note(message) }
             }
-            page.host.layout_for("output")
-            std.json.encode(page_meta(page, true))
+            if cmd.cmd == "press_render" {
+                render_frame_reply(mut page, page.host.view.scroll.x, page.host.view.scroll.y, cmd.full_page, cmd.transparent)
+            } else {
+                page.host.layout_for("output")
+                std.json.encode(page_meta(page, true))
+            }
         }
         "eval" => {
             let result = page.evaluate(cmd.js) catch {

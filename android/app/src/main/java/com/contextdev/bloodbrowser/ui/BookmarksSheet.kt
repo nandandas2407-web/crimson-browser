@@ -49,12 +49,36 @@ object BookmarksSheet {
             setPadding(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), 0)
         }
 
+        var selectedFolder: String? = null
+        var renderBookmarks: (() -> Unit)? = null
+        val folderScroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), BrowserUiKit.dp(context, 6))
+        }
+        val folderRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        folderScroll.addView(folderRow)
+        root.addView(folderScroll)
+
+        fun renderFolders() {
+            folderRow.removeAllViews()
+            val folders = listOf("All") + db.getBookmarks().map { it.folder }.distinct().sorted()
+            folders.forEach { f ->
+                val chip = BrowserUiKit.actionChip(context, f) {
+                    selectedFolder = if (f == "All") null else f
+                    renderBookmarks?.invoke()
+                }
+                folderRow.addView(chip)
+            }
+        }
+
         fun render() {
             listHost.removeAllViews()
-            val items = db.getBookmarks(search.text.toString(), readingOnly)
+            val items = db.getBookmarks(search.text.toString(), readingOnly).filter {
+                selectedFolder == null || it.folder.equals(selectedFolder, ignoreCase = true)
+            }
             if (items.isEmpty()) {
                 listHost.addView(TextView(context).apply {
-                    text = if (readingOnly) "Reading list is empty." else "No bookmarks yet."
+                    text = if (readingOnly) "Reading list is empty." else "No bookmarks in this view."
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                     setPadding(0, BrowserUiKit.dp(context, 24), 0, BrowserUiKit.dp(context, 24))
                 })
@@ -95,31 +119,68 @@ object BookmarksSheet {
                     setTextColor(ContextCompat.getColor(context, R.color.text_secondary))
                     setOnClickListener {
                         db.removeBookmark(b.id)
+                        renderFolders()
                         render()
                     }
                 })
+                row.setOnLongClickListener {
+                    val input = EditText(context).apply {
+                        hint = "Folder name"
+                        setText(b.folder)
+                    }
+                    AlertDialog.Builder(context)
+                        .setTitle("Move to folder")
+                        .setView(input)
+                        .setPositiveButton("Save") { _, _ ->
+                            val folder = input.text.toString().trim().ifBlank { "General" }
+                            db.addBookmark(b.copy(folder = folder))
+                            renderFolders()
+                            render()
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
+                    true
+                }
                 row.setOnClickListener { dlg.dismiss(); onOpen(b.url) }
                 listHost.addView(row)
             }
         }
 
-        filterRow.addView(BrowserUiKit.actionChip(context, "All") { readingOnly = false; render() })
+        filterRow.addView(BrowserUiKit.actionChip(context, "All") { readingOnly = false; selectedFolder = null; render() })
         filterRow.addView(BrowserUiKit.actionChip(context, "Reading list") { readingOnly = true; render() })
         filterRow.addView(BrowserUiKit.actionChip(context, "Export") {
-            ShareUtil.shareText(context, "Blood Browser Bookmarks", db.exportBookmarksJson())
+            ShareUtil.shareText(context, "Crimson Browser Bookmarks", db.exportBookmarksJson())
         })
         filterRow.addView(BrowserUiKit.actionChip(context, "Import") {
-            val input = EditText(context).apply { hint = "Paste exported JSON" }
+            val input = EditText(context).apply { hint = "Paste JSON or Netscape HTML bookmarks" }
             AlertDialog.Builder(context)
-                .setTitle("Import bookmarks JSON")
+                .setTitle("Import bookmarks")
                 .setView(input)
                 .setPositiveButton("Import") { _, _ ->
                     try {
-                        val n = db.importBookmarksJson(input.text.toString())
+                        val raw = input.text.toString().trim()
+                        val n = if (raw.startsWith("[")) {
+                            db.importBookmarksJson(raw)
+                        } else {
+                            var count = 0
+                            Regex("""<A[^>]+HREF="([^"]+)"[^>]*>([^<]+)</A>""", RegexOption.IGNORE_CASE)
+                                .findAll(raw).forEach { m ->
+                                    db.addBookmark(
+                                        com.contextdev.bloodbrowser.data.Bookmark(
+                                            title = m.groupValues[2].trim(),
+                                            url = m.groupValues[1].trim(),
+                                            folder = "Imported"
+                                        )
+                                    )
+                                    count++
+                                }
+                            count
+                        }
                         Toast.makeText(context, "Imported $n bookmarks", Toast.LENGTH_SHORT).show()
+                        renderFolders()
                         render()
                     } catch (e: Exception) {
-                        Toast.makeText(context, "Invalid JSON: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Invalid bookmarks data: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -142,6 +203,8 @@ object BookmarksSheet {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
+        renderBookmarks = { render() }
+        renderFolders()
         render()
         dlg.setContentView(root)
         BrowserUiKit.applySheetInsets(dlg, root)

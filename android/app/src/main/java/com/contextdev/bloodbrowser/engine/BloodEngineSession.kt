@@ -82,7 +82,7 @@ class BloodEngineSession(
     private var scale: Float
 ) {
     companion object {
-        private val cachedBlockHosts: JSONArray by lazy { JSONArray(AdBlocker.blockedHosts) }
+        private val cachedBlockHosts: JSONArray get() = JSONArray(AdBlocker.allBlockedHosts())
     }
 
     private val lock = Any()
@@ -465,6 +465,14 @@ class BloodEngineSession(
         })
     }
 
+    suspend fun scrollTo(scrollX: Float, scrollY: Float): BloodPageMeta = withContext(Dispatchers.IO) {
+        exec(JSONObject().apply {
+            put("cmd", "scroll_to")
+            put("scroll_x", scrollX.toDouble())
+            put("scroll_y", scrollY.toDouble())
+        })
+    }
+
     suspend fun typeAt(cssX: Float, cssY: Float, text: String): BloodPageMeta = withContext(Dispatchers.IO) {
         exec(JSONObject().apply {
             put("cmd", "type")
@@ -479,6 +487,13 @@ class BloodEngineSession(
             put("cmd", "press")
             put("key", key)
         })
+    }
+
+    suspend fun pressRender(key: String): BloodRenderResult = withContext(Dispatchers.IO) {
+        decodeRenderResult(execRaw(JSONObject().apply {
+            put("cmd", "press_render")
+            put("key", key)
+        }))
     }
 
     suspend fun eval(js: String): BloodPageMeta = withContext(Dispatchers.IO) {

@@ -53,13 +53,55 @@ object TabsSheet {
         actions.addView(BrowserUiKit.actionChip(context, "Close all") { dlg.dismiss(); onCloseAll() })
         root.addView(actions)
 
+        val searchBox = EditText(context).apply {
+            hint = "Search tabs by title, URL, or group"
+            background = BrowserUiKit.cardDrawable(context)
+            setSingleLine(true)
+            setPadding(BrowserUiKit.dp(context, 14), BrowserUiKit.dp(context, 10), BrowserUiKit.dp(context, 14), BrowserUiKit.dp(context, 10))
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), BrowserUiKit.dp(context, 8))
+            }
+        }
+        root.addView(searchBox)
+
+        val groups = listOf("All", "Private") + tabs.map { it.groupName.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        var selectedGroup = "All"
+        val chipScroll = android.widget.HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            setPadding(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), BrowserUiKit.dp(context, 8))
+        }
+        val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        chipScroll.addView(chipRow)
+        root.addView(chipScroll)
+
         val scroll = ScrollView(context)
         val grid = GridLayout(context).apply {
             columnCount = 2
             setPadding(BrowserUiKit.dp(context, 12), 0, BrowserUiKit.dp(context, 12), BrowserUiKit.dp(context, 12))
         }
         val margin = BrowserUiKit.dp(context, 6)
-        tabs.forEach { tab ->
+
+        fun renderTabs() {
+            grid.removeAllViews()
+            val q = searchBox.text.toString().trim().lowercase()
+            val filtered = tabs.filter { t ->
+                val groupOk = when (selectedGroup) {
+                    "All" -> true
+                    "Private" -> t.isPrivate
+                    else -> t.groupName.equals(selectedGroup, ignoreCase = true)
+                }
+                val qOk = q.isEmpty() ||
+                    t.title.lowercase().contains(q) ||
+                    t.url.lowercase().contains(q) ||
+                    t.groupName.lowercase().contains(q)
+                groupOk && qOk
+            }
+            filtered.forEach { tab ->
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = BrowserUiKit.cardDrawable(context, stroke = true).apply {
@@ -143,7 +185,20 @@ object TabsSheet {
                 true
             }
             grid.addView(card)
+            }
         }
+        groups.forEach { g ->
+            chipRow.addView(BrowserUiKit.actionChip(context, g) {
+                selectedGroup = g
+                renderTabs()
+            })
+        }
+        searchBox.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderTabs()
+            override fun afterTextChanged(s: android.text.Editable?) = Unit
+        })
+        renderTabs()
         scroll.addView(grid)
         root.addView(scroll)
         dlg.setContentView(root)

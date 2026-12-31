@@ -16,14 +16,50 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.widget.OverScroller
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
 import com.contextdev.bloodbrowser.R
 import kotlin.math.max
 
+/** Pure coordinate helpers shared by touch dispatch, MCP clicks, and unit tests. */
+object ViewportCoords {
+    /**
+     * Converts a screen-pixel point into viewport-relative CSS coordinates, matching
+     * Blood's `web.hit_test` / `page.click_at` contract (`[0..view.w, 0..view.h]`).
+     */
+    fun screenToViewportCss(
+        screenX: Float,
+        screenY: Float,
+        effectivePxPerCss: Float
+    ): Pair<Float, Float> {
+        val eff = effectivePxPerCss.coerceAtLeast(0.01f)
+        return (screenX / eff).coerceAtLeast(0f) to (screenY / eff).coerceAtLeast(0f)
+    }
+
+    /**
+     * Converts a screen-pixel point into document-relative CSS coordinates.
+     */
+    fun screenToDocumentCss(
+        screenX: Float,
+        screenY: Float,
+        scrollXCss: Float,
+        scrollYCss: Float,
+        effectivePxPerCss: Float
+    ): Pair<Float, Float> {
+        val (vx, vy) = screenToViewportCss(screenX, screenY, effectivePxPerCss)
+        return (scrollXCss + vx) to (scrollYCss + vy)
+    }
+}
+
 /**
  * Hardware-accelerated viewport that renders frames painted directly by Blood Browser's
  * native rasterizer (`libblood_browser.so`) with smooth touch scrolling, fling physics,
- * pinch-to-zoom, tap, double-tap, and long-press input support.
+ * pinch-to-zoom, tap, double-tap, long-press, and direct inline IME typing support.
  */
 class BloodViewportView @JvmOverloads constructor(
     context: Context,
@@ -31,11 +67,23 @@ class BloodViewportView @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : View(context, attrs, defStyleAttr) {
 
-    var onTap: ((cssX: Float, cssY: Float) -> Unit)? = null
-    var onDoubleTap: ((cssX: Float, cssY: Float) -> Unit)? = null
-    var onLongPress: ((cssX: Float, cssY: Float) -> Unit)? = null
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    var onTap: ((viewportCssX: Float, viewportCssY: Float) -> Unit)? = null
+    var onDoubleTap: ((viewportCssX: Float, viewportCssY: Float) -> Unit)? = null
+    var onLongPress: ((viewportCssX: Float, viewportCssY: Float) -> Unit)? = null
     var onScrollEnd: ((scrollXCss: Float, scrollYCss: Float) -> Unit)? = null
     var onPullToRefresh: (() -> Unit)? = null
+    /** Called when the soft keyboard commits text directly onto a focused Blood field. */
+    var onTextCommit: ((text: String) -> Unit)? = null
+    /** Called when the soft or hardware keyboard emits Backspace, Delete, Enter, arrows, etc. */
+    var onKeyAction: ((key: String) -> Unit)? = null
+    private var inlineEditingActive = false
+    private var inlineInputTypeHint = "text"
+    private var composingText = ""
 
     private var frameBitmap: Bitmap? = null
     private var frameScrollX = 0f
@@ -259,9 +307,143 @@ class BloodViewportView @JvmOverloads constructor(
         scrollYCss = scrollYCss.coerceIn(0f, maxScrollYCss())
     }
 
-    private fun screenToCss(sx: Float, sy: Float): Pair<Float, Float> {
-        val eff = effectivePxPerCss()
-        return (scrollXCss + sx / eff) to (scrollYCss + sy / eff)
+    private fun screenToCss(sx: Float, sy: Float): Pair<Float, Float> =
+        ViewportCoords.screenToViewportCss(sx, sy, effectivePxPerCss())
+
+    fun beginInlineTextInput(inputTypeHint: String = "text") {
+        inlineEditingActive = true
+        inlineInputTypeHint = inputTypeHint.lowercase()
+        composingText = ""
+        requestFocus()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.restartInput(this)
+        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    fun endInlineTextInput() {
+        inlineEditingActive = false
+        composingText = ""
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(windowToken, 0)
+    }
+
+    fun isInlineEditing(): Boolean = inlineEditingActive
+
+    override fun onCheckIsTextEditor(): Boolean = inlineEditingActive
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if (!inlineEditingActive) return null
+        outAttrs.inputType = when (inlineInputTypeHint) {
+            "password" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            "email" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            "url" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            "number", "tel" -> InputType.TYPE_CLASS_NUMBER
+            "search" -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        outAttrs.imeOptions = if (inlineInputTypeHint == "search") {
+            EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        } else {
+            EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        }
+        return object : BaseInputConnection(this, false) {
+            override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                val next = text?.toString().orEmpty()
+                val common = composingText.commonPrefixWith(next).length
+                val deletes = composingText.length - common
+                repeat(deletes) { onKeyAction?.invoke("Backspace") }
+                if (next.length > common) onTextCommit?.invoke(next.substring(common))
+                composingText = next
+                return true
+            }
+
+            override fun finishComposingText(): Boolean {
+                composingText = ""
+                return true
+            }
+
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                val next = text?.toString().orEmpty()
+                if (composingText.isNotEmpty()) {
+                    val common = composingText.commonPrefixWith(next).length
+                    val deletes = composingText.length - common
+                    repeat(deletes) { onKeyAction?.invoke("Backspace") }
+                    if (next.length > common) onTextCommit?.invoke(next.substring(common))
+                    composingText = ""
+                } else if (next.isNotEmpty()) {
+                    if (next.contains('\n')) {
+                        val parts = next.split('\n')
+                        parts.forEachIndexed { idx, part ->
+                            if (part.isNotEmpty()) onTextCommit?.invoke(part)
+                            if (idx < parts.lastIndex) onKeyAction?.invoke("Enter")
+                        }
+                    } else {
+                        onTextCommit?.invoke(next)
+                    }
+                }
+                return true
+            }
+
+            override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+                repeat(beforeLength.coerceAtLeast(0)) { onKeyAction?.invoke("Backspace") }
+                repeat(afterLength.coerceAtLeast(0)) { onKeyAction?.invoke("Delete") }
+                composingText = ""
+                return true
+            }
+
+            override fun sendKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    handleAndroidKey(event)
+                }
+                return true
+            }
+
+            override fun performEditorAction(editorAction: Int): Boolean {
+                if (editorAction == EditorInfo.IME_ACTION_GO ||
+                    editorAction == EditorInfo.IME_ACTION_SEARCH ||
+                    editorAction == EditorInfo.IME_ACTION_DONE ||
+                    editorAction == EditorInfo.IME_ACTION_SEND
+                ) {
+                    composingText = ""
+                    onKeyAction?.invoke("Enter")
+                    return true
+                }
+                return super.performEditorAction(editorAction)
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (inlineEditingActive && handleAndroidKey(event)) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
+    private fun handleAndroidKey(event: KeyEvent): Boolean {
+        val mapped = when (event.keyCode) {
+            KeyEvent.KEYCODE_DEL -> "Backspace"
+            KeyEvent.KEYCODE_FORWARD_DEL -> "Delete"
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "Enter"
+            KeyEvent.KEYCODE_TAB -> "Tab"
+            KeyEvent.KEYCODE_ESCAPE -> "Escape"
+            KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+            KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
+            KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
+            KeyEvent.KEYCODE_MOVE_HOME -> "Home"
+            KeyEvent.KEYCODE_MOVE_END -> "End"
+            else -> null
+        }
+        if (mapped != null) {
+            composingText = ""
+            onKeyAction?.invoke(mapped)
+            return true
+        }
+        val unicode = event.unicodeChar
+        if (unicode > 0 && !event.isCtrlPressed && !event.isAltPressed) {
+            onTextCommit?.invoke(String(Character.toChars(unicode)))
+            return true
+        }
+        return false
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

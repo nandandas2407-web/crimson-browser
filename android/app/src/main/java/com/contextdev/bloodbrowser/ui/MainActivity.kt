@@ -68,11 +68,19 @@ import com.contextdev.bloodbrowser.databinding.ActivityMainBinding
 import com.contextdev.bloodbrowser.engine.AdBlocker
 import com.contextdev.bloodbrowser.engine.BloodEngineSession
 import com.contextdev.bloodbrowser.engine.NativeBlood
+import com.contextdev.bloodbrowser.mcp.ConfirmationRequest
+import com.contextdev.bloodbrowser.mcp.McpBrowserBridge
+import com.contextdev.bloodbrowser.mcp.McpHttpServer
+import com.contextdev.bloodbrowser.mcp.McpTabInfo
+import com.contextdev.bloodbrowser.mcp.McpToolResponse
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.ArrayDeque
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
 
 class MainActivity : AppCompatActivity() {
 
@@ -93,6 +101,9 @@ class MainActivity : AppCompatActivity() {
     private var activeTabId: String = ""
     private var inspectPickerActive: Boolean = false
     private lateinit var errorPageContainer: FrameLayout
+    private var mcpBannerView: LinearLayout? = null
+    private var mcpBannerText: TextView? = null
+    private var mcpServer: McpHttpServer? = null
     private var navJob: kotlinx.coroutines.Job? = null
     private var scrollRenderJob: kotlinx.coroutines.Job? = null
     private var lastRenderedScrollX = -1f
@@ -120,16 +131,29 @@ class MainActivity : AppCompatActivity() {
     ) { uri ->
         if (uri == null) return@registerForActivityResult
         try {
-            val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
             val name = uri.lastPathSegment?.substringAfterLast('/') ?: "Custom Extension"
-            val ext = ExtensionEngine.parseImport(raw, name)
-            if (ext != null) {
-                extensionStore.install(ext)
-                refreshExtensionBlockCache()
-                Toast.makeText(this, "Installed extension: ${ext.name}", Toast.LENGTH_LONG).show()
-                openExtensionsSheet()
+            val mime = contentResolver.getType(uri).orEmpty().lowercase()
+            val isZip = name.endsWith(".zip", true) || mime.contains("zip")
+            val ext = if (isZip) {
+                contentResolver.openInputStream(uri)?.use { ExtensionEngine.parseZipExtension(it, name) }
             } else {
-                Toast.makeText(this, "Invalid extension JSON or userscript", Toast.LENGTH_LONG).show()
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                ExtensionEngine.parseImport(raw, name)
+            }
+            if (ext != null) {
+                AlertDialog.Builder(this)
+                    .setTitle("Install extension?")
+                    .setMessage(ExtensionEngine.formatPermissionSummary(ext))
+                    .setPositiveButton("Allow & Install") { _, _ ->
+                        extensionStore.install(ext)
+                        refreshExtensionBlockCache()
+                        Toast.makeText(this, "Installed extension: ${ext.name}", Toast.LENGTH_LONG).show()
+                        openExtensionsSheet()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } else {
+                Toast.makeText(this, "Invalid extension ZIP, JSON manifest, or userscript", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
             Toast.makeText(this, "Failed to read extension file: ${e.message}", Toast.LENGTH_LONG).show()
@@ -189,14 +213,26 @@ class MainActivity : AppCompatActivity() {
 
         setupToolbarPlacement()
         setupEdgeToEdgeInsets()
+        setupMcpBanner()
         setupErrorPageContainer()
         setupOmnibox()
         setupBloodViewport()
         setupControls()
         setupBackHandler()
         refreshExtensionBlockCache()
+        AdBlocker.loadCachedList(this)
+        if (prefs.adBlockAutoUpdate && System.currentTimeMillis() - prefs.adBlockLastUpdatedMs > 24 * 60 * 60 * 1000L) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val count = AdBlocker.updateRemoteList(this@MainActivity)
+                if (count > 0) {
+                    prefs.adBlockLastUpdatedMs = System.currentTimeMillis()
+                    prefs.adBlockRemoteCount = count
+                }
+            }
+        }
         restoreOrCreateInitialTab()
         prewarmActiveBloodWorker()
+        syncMcpServerState()
         handleIncomingIntent(intent)
     }
 
@@ -492,6 +528,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBloodViewport() {
+        binding.bloodViewport.onTextCommit = { text ->
+            val tab = currentTab()
+            val session = bloodSessions[tab.id]
+            if (session != null && tab.engine == EngineMode.BLOOD && text.isNotEmpty()) {
+                lifecycleScope.launch {
+                    val frame = session.typeRender(
+                        text = text,
+                        cssX = -1f,
+                        cssY = -1f,
+                        clear = false,
+                        submit = false
+                    )
+                    applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
+                }
+            }
+        }
+        binding.bloodViewport.onKeyAction = { key ->
+            val tab = currentTab()
+            val session = bloodSessions[tab.id]
+            if (session != null && tab.engine == EngineMode.BLOOD) {
+                lifecycleScope.launch {
+                    val frame = session.pressRender(key)
+                    applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = key == "Enter")
+                    if (key == "Enter" || key == "Escape") {
+                        binding.bloodViewport.endInlineTextInput()
+                    }
+                }
+            }
+        }
         binding.bloodViewport.onTap = { x, y ->
             val tab = currentTab()
             val session = bloodSessions[tab.id]
@@ -506,16 +571,14 @@ class MainActivity : AppCompatActivity() {
                     navJob?.cancel()
                     setLoading(tab, true, 30)
                     navJob = lifecycleScope.launch {
+                        val (sx, sy) = binding.bloodViewport.currentScroll()
+                        session.scrollTo(sx, sy)
                         val frame = session.tapRender(x, y)
                         applyBloodRenderResult(tab, session, frame, tab.url, recordHistory = false)
                         if (frame.meta.ok && frame.meta.focusedEditable) {
-                            showBloodTextInputDialog(
-                                cssX = x,
-                                cssY = y,
-                                initialValue = frame.meta.focusedValue,
-                                placeholder = frame.meta.focusedPlaceholder,
-                                inputType = frame.meta.focusedType
-                            )
+                            binding.bloodViewport.beginInlineTextInput(frame.meta.focusedType)
+                        } else {
+                            binding.bloodViewport.endInlineTextInput()
                         }
                     }
                 }
@@ -543,6 +606,7 @@ class MainActivity : AppCompatActivity() {
                 if (moved) {
                     scrollRenderJob?.cancel()
                     scrollRenderJob = lifecycleScope.launch {
+                        session.scrollTo(sx, sy)
                         val frame = session.render(sx, sy)
                         if (frame.meta.ok && frame.bitmap != null && tab.id == activeTabId) {
                             lastRenderedScrollX = frame.meta.scrollX
@@ -586,7 +650,8 @@ class MainActivity : AppCompatActivity() {
         val saved = db.loadTabs()
         if (saved.isNotEmpty()) {
             tabs.addAll(saved)
-            activeTabId = tabs.first().id
+            val savedActive = prefs.activeTabId
+            activeTabId = tabs.firstOrNull { it.id == savedActive }?.id ?: tabs.first().id
             renderActiveTabUi()
             val t = currentTab()
             if (!t.isNewTab) loadInActiveTab(t.url)
@@ -645,6 +710,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun persistTabs() {
         db.saveTabs(tabs)
+        prefs.activeTabId = activeTabId
     }
 
     private fun updateTabBadge() {
@@ -881,6 +947,12 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPermissionRequest(request: PermissionRequest) {
                         runOnUiThread {
+                            val host = SiteLogos.extractHost(request.origin?.toString().orEmpty())
+                            val needsCam = request.resources.any { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                            if (needsCam && host.isNotBlank() && !prefs.getSiteSetting(host, "camera", true)) {
+                                request.deny()
+                                return@runOnUiThread
+                            }
                             val res = request.resources.joinToString(", ")
                             AlertDialog.Builder(this@MainActivity)
                                 .setTitle("Site permission")
@@ -895,6 +967,11 @@ class MainActivity : AppCompatActivity() {
                         origin: String,
                         callback: GeolocationPermissions.Callback
                     ) {
+                        val host = SiteLogos.extractHost(origin)
+                        if (host.isNotBlank() && !prefs.getSiteSetting(host, "location", true)) {
+                            callback.invoke(origin, false, false)
+                            return
+                        }
                         AlertDialog.Builder(this@MainActivity)
                             .setTitle("Location access")
                             .setMessage("$origin wants to know your location")
@@ -923,10 +1000,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun applyAllWebViewSettings() {
+        webViews.forEach { (tabId, wv) ->
+            val owner = tabs.firstOrNull { it.id == tabId } ?: return@forEach
+            applyWebViewSettings(wv, owner)
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun applyWebViewSettings(wv: WebView, tab: BrowserTab) {
+        val host = SiteLogos.extractHost(tab.url)
+        val siteJs = if (host.isNotBlank()) prefs.getSiteSetting(host, "js", prefs.javascriptEnabled) else prefs.javascriptEnabled
         wv.settings.apply {
-            javaScriptEnabled = prefs.javascriptEnabled
+            javaScriptEnabled = siteJs
             domStorageEnabled = !tab.isPrivate
             allowFileAccess = false
             allowContentAccess = false
@@ -947,13 +1033,16 @@ class MainActivity : AppCompatActivity() {
                 userAgentString = prefs.customUserAgent
             } else if (tab.isDesktop) {
                 userAgentString = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            } else {
+                userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(this, prefs.forceDarkPages)
             }
         }
         val cm = CookieManager.getInstance()
-        cm.setAcceptCookie(!tab.isPrivate)
+        // Never turn off global cookies when a private tab is active; isolate private tabs per-WebView.
+        cm.setAcceptCookie(true)
         cm.setAcceptThirdPartyCookies(wv, !prefs.blockThirdPartyCookies && !tab.isPrivate)
     }
 
@@ -1412,7 +1501,6 @@ class MainActivity : AppCompatActivity() {
             context = this,
             tab = tab,
             bookmarked = db.isBookmarked(tab.url),
-            forceDark = prefs.forceDarkPages,
             adBlockActive = adBlockActive,
             cb = MenuCallbacks(
                 onBack = { goBackActiveTab() },
@@ -1451,7 +1539,6 @@ class MainActivity : AppCompatActivity() {
                 onBloodTools = { openBloodTools("Markdown") },
                 onInspectElement = { openBloodTools("Inspect") },
                 onExtensions = { openExtensionsSheet() },
-                onUploadFile = { filePickerLauncher.launch(arrayOf("*/*")) },
                 onFindInPage = {
                     binding.findBar.visibility = View.VISIBLE
                     binding.findInput.requestFocus()
@@ -1461,8 +1548,16 @@ class MainActivity : AppCompatActivity() {
                 onHistory = {
                     HistorySheet.show(this, db, { loadInActiveTab(it) }, { clearAllBrowsingData() })
                 },
-                onDownloads = { DownloadsSheet.show(this, db) },
-                onSavePdf = { exportPdf() },
+                onDownloads = {
+                    DownloadsSheet.show(
+                        this,
+                        db,
+                        onRetry = { entry ->
+                            enqueueSystemDownload(entry.url, prefs.customUserAgent, "", entry.mimeType, entry.sizeBytes)
+                        }
+                    )
+                },
+                onSiteSettings = { showSiteSettingsDialog() },
                 onSaveScreenshot = { exportScreenshot() },
                 onAddToReadingList = {
                     if (!tab.isNewTab) {
@@ -1491,30 +1586,22 @@ class MainActivity : AppCompatActivity() {
                         reloadActiveTab()
                     }
                 },
-                onToggleForceDark = {
-                    prefs.forceDarkPages = !prefs.forceDarkPages
-                    webViews.values.forEach { applyWebViewSettings(it, currentTab()) }
-                    bloodSessions[tab.id]?.let { s ->
-                        lifecycleScope.launch {
-                            s.setDark(prefs.forceDarkPages)
-                            renderBloodFrame(tab, s)
-                        }
-                    }
-                },
                 onPrivacyShield = { showSiteSecurityDialog() },
-                onTypeInPage = {
-                    val (sx, sy) = binding.bloodViewport.currentScroll()
-                    showBloodTextInputDialog(sx + 100f, sy + 120f)
-                },
                 onSettings = {
                     SettingsSheet.show(
                         context = this,
                         prefs = prefs,
                         onSettingsChanged = {
                             setupToolbarPlacement()
-                            webViews.values.forEach { applyWebViewSettings(it, currentTab()) }
-                            bloodSessions[currentTab().id]?.let { s ->
-                                lifecycleScope.launch { s.setScripts(prefs.javascriptEnabled) }
+                            applyAllWebViewSettings()
+                            syncMcpServerState()
+                            val cur = currentTab()
+                            bloodSessions[cur.id]?.let { s ->
+                                lifecycleScope.launch {
+                                    s.setDark(prefs.forceDarkPages)
+                                    s.setScripts(prefs.javascriptEnabled)
+                                    renderBloodFrame(cur, s)
+                                }
                             }
                         },
                         onThemeChanged = { app.applyTheme(it) },
@@ -1524,6 +1611,40 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         )
+    }
+
+    private fun showSiteSettingsDialog() {
+        val tab = currentTab()
+        val host = SiteLogos.extractHost(tab.url)
+        if (host.isBlank()) {
+            Toast.makeText(this, "Open a website first to configure site settings", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = arrayOf("JavaScript", "Ad & tracker blocking", "Camera", "Location")
+        val keys = arrayOf("js", "adblock", "camera", "location")
+        val defaults = booleanArrayOf(prefs.javascriptEnabled, prefs.adBlockEnabled, true, true)
+        val checked = BooleanArray(keys.size) { i -> prefs.getSiteSetting(host, keys[i], defaults[i]) }
+        AlertDialog.Builder(this)
+            .setTitle("Site settings · $host")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton("Save") { _, _ ->
+                keys.indices.forEach { i -> prefs.setSiteSetting(host, keys[i], checked[i]) }
+                applyAllWebViewSettings()
+                bloodSessions[tab.id]?.let { s ->
+                    lifecycleScope.launch { s.setScripts(checked[0]) }
+                }
+                Toast.makeText(this, "Updated settings for $host", Toast.LENGTH_SHORT).show()
+                reloadActiveTab()
+            }
+            .setNeutralButton("Reset") { _, _ ->
+                prefs.clearSiteSettings(host)
+                applyAllWebViewSettings()
+                reloadActiveTab()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showPlusQuickMenu() {
@@ -1575,14 +1696,11 @@ class MainActivity : AppCompatActivity() {
             row.addView(col)
             list.addView(row)
         }
-        addRow(R.drawable.ic_upload, "Upload file", "Choose photos, PDFs, or any file from your device") {
-            filePickerLauncher.launch(arrayOf("*/*"))
-        }
         addRow(R.drawable.ic_pdf, "Open local HTML / text file", "Preview local .html, .txt, .json, or .md in a tab") {
             localFilePicker.launch(arrayOf("text/*", "application/json", "*/*"))
         }
-        addRow(R.drawable.ic_extension, "Install extension file", "Load a Crimson .json manifest or .user.js script") {
-            extensionFilePicker.launch(arrayOf("application/json", "text/*", "application/javascript", "*/*"))
+        addRow(R.drawable.ic_extension, "Install extension (.zip / .json)", "Load a ZIP package, manifest.json, or .user.js with permission prompt") {
+            extensionFilePicker.launch(arrayOf("application/zip", "application/json", "text/*", "application/javascript", "*/*"))
         }
         addRow(R.drawable.ic_guide, "Extensions & AI Build Guide", "Manage 4 built-in extensions or copy the AI agent guide") {
             openExtensionsSheet()
@@ -1605,7 +1723,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             store = extensionStore,
             onUploadExtensionFile = {
-                extensionFilePicker.launch(arrayOf("application/json", "text/*", "application/javascript", "*/*"))
+                extensionFilePicker.launch(arrayOf("application/zip", "application/json", "text/*", "application/javascript", "*/*"))
             },
             onExtensionsChanged = {
                 refreshExtensionBlockCache()
@@ -1626,10 +1744,18 @@ class MainActivity : AppCompatActivity() {
     private fun injectExtensionsIntoBlood(session: BloodEngineSession, url: String) {
         val active = extensionStore.list().filter { ExtensionEngine.matchesUrl(it, url) }
         if (active.isEmpty()) return
+        val tab = tabs.firstOrNull { bloodSessions[it.id] === session } ?: currentTab()
         lifecycleScope.launch {
+            var ranAny = false
             active.forEach { ext ->
                 val script = ExtensionEngine.buildInjectionScript(ext)
-                if (script.isNotBlank()) session.eval(script)
+                if (script.isNotBlank()) {
+                    session.eval(script)
+                    ranAny = true
+                }
+            }
+            if (ranAny && tab.id == activeTabId) {
+                renderBloodFrame(tab, session)
             }
         }
     }
@@ -1888,16 +2014,18 @@ class MainActivity : AppCompatActivity() {
         val out = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         val f = ShareUtil.saveAndShareFile(this, "${tab.title.ifBlank { "shot" }.take(28)}.png", "image/png", out.toByteArray())
-        db.addDownload(
-            DownloadEntry(
-                fileName = f.name,
-                url = tab.url,
-                filePath = f.absolutePath,
-                mimeType = "image/png",
-                sizeBytes = f.length(),
-                status = "Completed"
+        if (!tab.isPrivate) {
+            db.addDownload(
+                DownloadEntry(
+                    fileName = f.name,
+                    url = tab.url,
+                    filePath = f.absolutePath,
+                    mimeType = "image/png",
+                    sizeBytes = f.length(),
+                    status = "Completed"
+                )
             )
-        )
+        }
         Toast.makeText(this, "Saved screenshot: ${f.name}", Toast.LENGTH_SHORT).show()
         ShareUtil.shareFile(this, f, "image/png")
     }
@@ -1909,28 +2037,39 @@ class MainActivity : AppCompatActivity() {
         mimeType: String,
         length: Long
     ) {
+        val isPrivate = currentTab().isPrivate
         try {
             val name = URLUtil.guessFileName(url, disposition, mimeType)
             val req = DownloadManager.Request(Uri.parse(url)).apply {
                 setMimeType(mimeType)
                 addRequestHeader("User-Agent", userAgent)
-                setTitle(name)
-                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setTitle(if (isPrivate) "Private download" else name)
+                setNotificationVisibility(
+                    if (isPrivate) DownloadManager.Request.VISIBILITY_HIDDEN
+                    else DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             }
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
             dm.enqueue(req)
-            db.addDownload(
-                DownloadEntry(
-                    fileName = name,
-                    url = url,
-                    filePath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath + "/$name",
-                    mimeType = mimeType,
-                    sizeBytes = length.coerceAtLeast(0),
-                    status = "Downloading"
+            // Never leak private tab downloads into the persistent Downloads list.
+            if (!isPrivate) {
+                db.addDownload(
+                    DownloadEntry(
+                        fileName = name,
+                        url = url,
+                        filePath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath + "/$name",
+                        mimeType = mimeType,
+                        sizeBytes = length.coerceAtLeast(0),
+                        status = "Downloading 0%"
+                    )
                 )
-            )
-            Toast.makeText(this, "Downloading $name", Toast.LENGTH_SHORT).show()
+            }
+            Toast.makeText(
+                this,
+                if (isPrivate) "Downloading privately" else "Downloading $name",
+                Toast.LENGTH_SHORT
+            ).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
         }
@@ -1942,7 +2081,7 @@ class MainActivity : AppCompatActivity() {
             prefs = prefs,
             tab = currentTab(),
             onSettingsChanged = {
-                webViews.values.forEach { applyWebViewSettings(it, currentTab()) }
+                applyAllWebViewSettings()
                 renderActiveTabUi()
             },
             onBurnAll = { confirmBurnSession() }
@@ -2160,8 +2299,368 @@ class MainActivity : AppCompatActivity() {
         imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
     }
 
+    private fun setupMcpBanner() {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#7F1D1D"))
+            setPadding(
+                BrowserUiKit.dp(this@MainActivity, 14),
+                BrowserUiKit.dp(this@MainActivity, 7),
+                BrowserUiKit.dp(this@MainActivity, 10),
+                BrowserUiKit.dp(this@MainActivity, 7)
+            )
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val dot = View(this).apply {
+            background = BrowserUiKit.pillDrawable(Color.parseColor("#4ADE80"))
+            val sz = BrowserUiKit.dp(this@MainActivity, 8)
+            layoutParams = LinearLayout.LayoutParams(sz, sz).apply {
+                rightMargin = BrowserUiKit.dp(this@MainActivity, 8)
+            }
+        }
+        val label = TextView(this).apply {
+            text = "Agent connected · 127.0.0.1:${prefs.mcpPort}/mcp"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val stopBtn = TextView(this).apply {
+            text = "STOP"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = BrowserUiKit.pillDrawable(Color.parseColor("#DC2626"))
+            setPadding(
+                BrowserUiKit.dp(this@MainActivity, 12),
+                BrowserUiKit.dp(this@MainActivity, 5),
+                BrowserUiKit.dp(this@MainActivity, 12),
+                BrowserUiKit.dp(this@MainActivity, 5)
+            )
+            setOnClickListener {
+                prefs.mcpEnabled = false
+                mcpServer?.stop()
+                mcpServer = null
+                bar.visibility = View.GONE
+                Toast.makeText(this@MainActivity, "MCP agent server stopped", Toast.LENGTH_SHORT).show()
+            }
+        }
+        bar.addView(dot)
+        bar.addView(label)
+        bar.addView(stopBtn)
+        mcpBannerView = bar
+        mcpBannerText = label
+        binding.rootContainer.addView(bar, 0)
+    }
+
+    private fun syncMcpServerState() {
+        val shouldRun = prefs.mcpEnabled
+        val existing = mcpServer
+        if (!shouldRun) {
+            existing?.stop()
+            mcpServer = null
+            mcpBannerView?.visibility = View.GONE
+            return
+        }
+        val desiredPort = prefs.mcpPort
+        if (existing != null && existing.isRunning() && existing.boundPort == desiredPort) {
+            updateMcpBanner(true, existing.sessionCount())
+            return
+        }
+        existing?.stop()
+        prefs.ensureMcpToken()
+        val srv = McpHttpServer(
+            host = "127.0.0.1",
+            port = desiredPort,
+            tokenProvider = { prefs.ensureMcpToken() },
+            bridge = buildMcpBridge(),
+            onStateChanged = { running, sessions ->
+                runOnUiThread { updateMcpBanner(running, sessions) }
+            }
+        )
+        if (srv.start()) {
+            mcpServer = srv
+            updateMcpBanner(true, 0)
+        } else {
+            mcpServer = null
+            prefs.mcpEnabled = false
+            updateMcpBanner(false, 0)
+            Toast.makeText(this, "Could not start MCP server on 127.0.0.1:$desiredPort", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateMcpBanner(running: Boolean, sessions: Int) {
+        val bar = mcpBannerView ?: return
+        bar.visibility = if (running) View.VISIBLE else View.GONE
+        if (running) {
+            val port = mcpServer?.boundPort ?: prefs.mcpPort
+            val suffix = if (sessions > 0) " ($sessions session${if (sessions == 1) "" else "s"})" else ""
+            mcpBannerText?.text = "Agent connected · 127.0.0.1:$port/mcp$suffix"
+        }
+    }
+
+    private fun <T> onUiBlocking(block: () -> T): T {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return block()
+        val latch = CountDownLatch(1)
+        var result: T? = null
+        var err: Throwable? = null
+        runOnUiThread {
+            try {
+                result = block()
+            } catch (t: Throwable) {
+                err = t
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await()
+        err?.let { throw it }
+        @Suppress("UNCHECKED_CAST")
+        return result as T
+    }
+
+    private fun buildMcpBridge(): McpBrowserBridge = object : McpBrowserBridge {
+        private fun toInfo(t: BrowserTab): McpTabInfo = McpTabInfo(
+            id = t.id,
+            title = t.title,
+            url = t.url,
+            active = t.id == activeTabId,
+            isPrivate = t.isPrivate,
+            isBlood = t.engine == EngineMode.BLOOD
+        )
+
+        private fun requireVisibleBloodSession(): Pair<BrowserTab, BloodEngineSession>? {
+            return onUiBlocking {
+                val tab = currentTab()
+                if (tab.isPrivate) return@onUiBlocking null
+                if (tab.engine != EngineMode.BLOOD) {
+                    tab.engine = EngineMode.BLOOD
+                    renderActiveTabUi()
+                }
+                tab to getOrCreateBloodSession(tab)
+            }
+        }
+
+        override fun listTabs(): List<McpTabInfo> = onUiBlocking {
+            tabs.filter { !it.isPrivate }.map { toInfo(it) }
+        }
+
+        override fun activeTab(): McpTabInfo? = onUiBlocking {
+            tabs.firstOrNull { it.id == activeTabId }?.let { toInfo(it) }
+        }
+
+        override fun openTab(url: String?): McpTabInfo = onUiBlocking {
+            val tab = createTab(
+                url = url?.trim().orEmpty(),
+                isPrivate = false,
+                select = true,
+                engine = EngineMode.BLOOD
+            )
+            toInfo(tab)
+        }
+
+        override fun switchTab(tabId: String): McpTabInfo? = onUiBlocking {
+            val tab = tabs.firstOrNull { it.id == tabId && !it.isPrivate } ?: return@onUiBlocking null
+            activeTabId = tab.id
+            renderActiveTabUi()
+            persistTabs()
+            toInfo(tab)
+        }
+
+        override fun closeTab(tabId: String): Boolean = onUiBlocking {
+            val tab = tabs.firstOrNull { it.id == tabId && !it.isPrivate } ?: return@onUiBlocking false
+            closeTab(tab)
+            true
+        }
+
+        override fun gotoUrl(url: String): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) { session.gotoRender(url) }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, url, recordHistory = true) }
+            return if (res.meta.ok) {
+                McpToolResponse("Loaded ${res.meta.title.ifBlank { res.meta.url }} (${res.meta.url})")
+            } else {
+                McpToolResponse(res.meta.error.ifBlank { "Navigation failed" }, isError = true)
+            }
+        }
+
+        override fun back(): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) { session.backRender() }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, res.meta.url, recordHistory = false) }
+            return McpToolResponse("Back to ${res.meta.url}")
+        }
+
+        override fun forward(): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) { session.forwardRender() }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, res.meta.url, recordHistory = false) }
+            return McpToolResponse("Forward to ${res.meta.url}")
+        }
+
+        override fun markdown(mainOnly: Boolean, offset: Int, limit: Int): McpToolResponse {
+            val (_, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val meta = runBlocking(Dispatchers.IO) { session.markdown(mainOnly) }
+            if (!meta.ok) return McpToolResponse(meta.error.ifBlank { "Markdown failed" }, isError = true)
+            val full = meta.data
+            val start = offset.coerceIn(0, full.length)
+            val end = (start + limit).coerceAtMost(full.length)
+            val slice = full.substring(start, end)
+            val tail = if (end < full.length) "\n\n[nextOffset=$end total=${full.length}]" else ""
+            return McpToolResponse(slice + tail)
+        }
+
+        override fun links(offset: Int, limit: Int): McpToolResponse {
+            val (_, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val meta = runBlocking(Dispatchers.IO) { session.links() }
+            if (!meta.ok) return McpToolResponse(meta.error.ifBlank { "Links failed" }, isError = true)
+            val full = meta.data
+            val start = offset.coerceIn(0, full.length)
+            val end = (start + limit).coerceAtMost(full.length)
+            return McpToolResponse(full.substring(start, end))
+        }
+
+        override fun inspectAt(x: Float, y: Float): String {
+            val (_, session) = requireVisibleBloodSession() ?: return "{\"found\":false}"
+            val (sx, sy) = onUiBlocking { binding.bloodViewport.currentScroll() }
+            return runBlocking(Dispatchers.IO) {
+                session.scrollTo(sx, sy)
+                session.inspectAt(x, y).data
+            }
+        }
+
+        override fun click(x: Float, y: Float): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val (sx, sy) = onUiBlocking { binding.bloodViewport.currentScroll() }
+            val res = runBlocking(Dispatchers.IO) {
+                session.scrollTo(sx, sy)
+                session.tapRender(x, y)
+            }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = false) }
+            val focus = if (res.meta.focusedEditable) " · focused <${res.meta.focusedTag}>" else ""
+            return McpToolResponse("Clicked ($x, $y) · ${res.meta.url}$focus")
+        }
+
+        override fun fill(text: String, x: Float?, y: Float?, clear: Boolean, submit: Boolean): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) {
+                session.typeRender(
+                    text = text,
+                    cssX = x ?: -1f,
+                    cssY = y ?: -1f,
+                    clear = clear,
+                    submit = submit
+                )
+            }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = submit) }
+            return if (res.meta.ok) {
+                McpToolResponse("Typed ${text.length} chars · ${res.meta.title.ifBlank { res.meta.url }} (${res.meta.url})")
+            } else {
+                McpToolResponse(res.meta.error.ifBlank { "Typing failed" }, isError = true)
+            }
+        }
+
+        override fun press(key: String): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) { session.pressRender(key) }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = key.equals("Enter", true)) }
+            return McpToolResponse("Pressed $key · ${res.meta.url}")
+        }
+
+        override fun scroll(dx: Float, dy: Float): McpToolResponse {
+            val (tab, session) = requireVisibleBloodSession()
+                ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
+            val res = runBlocking(Dispatchers.IO) {
+                val moved = session.scroll(dx, dy)
+                session.render(moved.scrollX, moved.scrollY)
+            }
+            onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = false) }
+            return McpToolResponse("Scrolled to (${res.meta.scrollX.toInt()}, ${res.meta.scrollY.toInt()})")
+        }
+
+        override fun screenshot(): McpToolResponse {
+            val bmp = onUiBlocking { binding.bloodViewport.getSnapshot() }
+                ?: return McpToolResponse("No rendered Blood frame available yet.", isError = true)
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.PNG, 90, out)
+            val b64 = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            return McpToolResponse("Blood viewport ${bmp.width}x${bmp.height}", pngBase64 = b64)
+        }
+
+        override fun focusedInfo(): Pair<String, String> {
+            val (_, session) = requireVisibleBloodSession() ?: return "" to ""
+            val meta = runBlocking(Dispatchers.IO) { session.metadata() }
+            return meta.focusedTag to meta.focusedType
+        }
+
+        override fun confirmAction(request: ConfirmationRequest): Boolean {
+            val latch = CountDownLatch(1)
+            var allowed = false
+            runOnUiThread {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Confirm AI Agent Action")
+                    .setMessage("${request.action}\n\n${request.reason}\n${request.detail}")
+                    .setCancelable(false)
+                    .setPositiveButton("Allow") { _, _ -> allowed = true; latch.countDown() }
+                    .setNegativeButton("Deny") { _, _ -> allowed = false; latch.countDown() }
+                    .show()
+            }
+            latch.await()
+            return allowed
+        }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (event.isCtrlPressed) {
+                when (event.keyCode) {
+                    android.view.KeyEvent.KEYCODE_T -> { createTab("", false, true); return true }
+                    android.view.KeyEvent.KEYCODE_N -> {
+                        createTab("", isPrivate = event.isShiftPressed, select = true)
+                        return true
+                    }
+                    android.view.KeyEvent.KEYCODE_W -> { closeTab(currentTab()); return true }
+                    android.view.KeyEvent.KEYCODE_L -> {
+                        binding.omniboxInput.requestFocus()
+                        binding.omniboxInput.selectAll()
+                        showKeyboard(binding.omniboxInput)
+                        return true
+                    }
+                    android.view.KeyEvent.KEYCODE_R -> { reloadActiveTab(); return true }
+                    android.view.KeyEvent.KEYCODE_F -> {
+                        binding.findBar.visibility = View.VISIBLE
+                        binding.findInput.requestFocus()
+                        showKeyboard(binding.findInput)
+                        return true
+                    }
+                }
+            } else if (event.isAltPressed) {
+                when (event.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { goBackActiveTab(); return true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { goForwardActiveTab(); return true }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        mcpServer?.stop()
+        mcpServer = null
         bloodSessions.values.forEach { it.close() }
         bloodSessions.clear()
         webViews.values.forEach { it.destroy() }
