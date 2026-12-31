@@ -83,18 +83,32 @@ priv fn dns_words(line: str) -> Vec<str> {
     out
 }
 
-/// Install explicit DNS resolver IP addresses (e.g. from Android ConnectivityManager).
-pub fn Dns.set_servers(mut d: Dns, servers: [str]) {
-    for raw in servers {
-        if d.servers.len() >= 4 { break }
-        let s = raw.trim()
-        if s.is_empty() { continue }
-        let end = s.find("%") ?? s.len()
-        let cleaned = base.own(s[0..end])
-        if (try std.sys.IpAddr.parse_bytes(cleaned)).ok() is .Some(ip) {
-            d.servers.push(std.sys.SocketAddr.from_ip(ip, 53))
-        }
+priv fn dns_add_server(mut d: Dns, mut seen: Vec<str>, raw: str) {
+    if d.servers.len() >= 4 { return }
+    let s = raw.trim()
+    if s.is_empty() { return }
+    let end = s.find("%") ?? s.len()
+    let cleaned = net.lower(base.own(s[0..end]))
+    if cleaned.starts_with("fe80:") || cleaned == "127.0.0.1" || cleaned == "::1" { return }
+    for prev in seen {
+        if prev == cleaned { return }
     }
+    if (try std.sys.IpAddr.parse_bytes(cleaned)).ok() is .Some(ip) {
+        seen.push(cleaned)
+        d.servers.push(std.sys.SocketAddr.from_ip(ip, 53))
+    }
+}
+
+/// Install explicit DNS resolver IP addresses (e.g. from Android ConnectivityManager).
+/// Drops unroutable link-local IPv6 addresses (fe80::) and appends public fallbacks so
+/// mobile/carrier/Private-DNS setups always have reachable resolvers.
+pub fn Dns.set_servers(mut d: Dns, servers: [str]) {
+    let seen: Vec<str> = []
+    for raw in servers {
+        dns_add_server(mut d, mut seen, raw)
+    }
+    dns_add_server(mut d, mut seen, "1.1.1.1")
+    dns_add_server(mut d, mut seen, "8.8.8.8")
 }
 
 priv fn dns_read_conf(mut d: Dns, text: str) {

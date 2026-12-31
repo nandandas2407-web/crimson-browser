@@ -89,22 +89,32 @@ class McpHttpServer(
             throw SecurityException("MCP server must bind to 127.0.0.1 only")
         }
         return try {
-            val sock = ServerSocket(port, 32, loopback)
+            val sock = ServerSocket().apply {
+                reuseAddress = true
+                bind(java.net.InetSocketAddress(loopback, port), 32)
+            }
             serverSocket = sock
             boundPort = sock.localPort
             running.set(true)
-            workers = Executors.newFixedThreadPool(6)
+            workers = Executors.newFixedThreadPool(10)
             onStateChanged(true, sessions.size)
             acceptThread = Thread({
-                while (running.get()) {
-                    try {
-                        val client = sock.accept()
-                        client.soTimeout = 60_000
-                        workers?.execute { handleClient(client) }
-                    } catch (_: SocketException) {
-                        break
-                    } catch (_: Throwable) {
-                        if (!running.get()) break
+                try {
+                    while (running.get()) {
+                        try {
+                            val client = sock.accept()
+                            client.soTimeout = 60_000
+                            workers?.execute { handleClient(client) }
+                        } catch (_: SocketException) {
+                            break
+                        } catch (_: Throwable) {
+                            if (!running.get()) break
+                        }
+                    }
+                } finally {
+                    if (running.getAndSet(false)) {
+                        sessions.clear()
+                        onStateChanged(false, 0)
                     }
                 }
             }, "crimson-mcp-accept").apply { isDaemon = true; start() }

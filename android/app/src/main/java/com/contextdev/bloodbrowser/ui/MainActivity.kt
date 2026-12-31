@@ -2712,19 +2712,45 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun confirmAction(request: ConfirmationRequest): Boolean {
+            if (isFinishing || isDestroyed) return false
             val latch = CountDownLatch(1)
-            var allowed = false
+            val allowed = java.util.concurrent.atomic.AtomicBoolean(false)
+            var shownDialog: AlertDialog? = null
             runOnUiThread {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Confirm AI Agent Action")
-                    .setMessage("${request.action}\n\n${request.reason}\n${request.detail}")
-                    .setCancelable(false)
-                    .setPositiveButton("Allow") { _, _ -> allowed = true; latch.countDown() }
-                    .setNegativeButton("Deny") { _, _ -> allowed = false; latch.countDown() }
-                    .show()
+                if (isFinishing || isDestroyed) {
+                    latch.countDown()
+                    return@runOnUiThread
+                }
+                try {
+                    shownDialog = AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Confirm AI Agent Action")
+                        .setMessage("${request.action}\n\n${request.reason}\n${request.detail}")
+                        .setCancelable(false)
+                        .setPositiveButton("Allow") { _, _ ->
+                            allowed.set(true)
+                            latch.countDown()
+                        }
+                        .setNegativeButton("Deny") { _, _ ->
+                            allowed.set(false)
+                            latch.countDown()
+                        }
+                        .show()
+                } catch (_: Throwable) {
+                    latch.countDown()
+                }
             }
-            latch.await()
-            return allowed
+            val answered = try {
+                latch.await(55, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                false
+            }
+            if (!answered) {
+                runOnUiThread {
+                    try { shownDialog?.dismiss() } catch (_: Throwable) {}
+                }
+                return false
+            }
+            return allowed.get()
         }
     }
 
@@ -2762,10 +2788,19 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (prefs.mcpEnabled && mcpServer?.isRunning() != true) {
+            syncMcpServerState()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
-        mcpServer?.stop()
-        mcpServer = null
+        if (isFinishing) {
+            mcpServer?.stop()
+            mcpServer = null
+        }
         bloodSessions.values.forEach { it.close() }
         bloodSessions.clear()
         webViews.values.forEach { it.destroy() }

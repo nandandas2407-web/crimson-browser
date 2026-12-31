@@ -21,6 +21,7 @@ pub struct SessionConfig {
     pub insecure: bool = false
     pub block_hosts: Vec<str> = []
     pub dns_servers: Vec<str> = []
+    pub host_rules: str = ""
     pub dnt: bool = false
 }
 
@@ -140,6 +141,7 @@ pub fn to_net_config(cfg: SessionConfig) -> net.Config {
         profile_dir: cfg.profile_dir.clone()
         font_dirs: move font_dirs
         dns_servers: cfg.dns_servers.clone()
+        host_rules: cfg.host_rules.clone()
         allow_private: true
         allow_file: false
         http2: true

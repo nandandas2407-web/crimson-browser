@@ -119,6 +119,29 @@ class BloodEngineSession(
         stderrBuf.setLength(0)
     }
 
+    private val fallbackHostMap = LinkedHashMap<String, String>()
+
+    private fun buildHostRules(): String = synchronized(lock) {
+        fallbackHostMap.entries.joinToString(",") { (h, ip) -> "MAP $h $ip" }
+    }
+
+    private fun resolveHostViaAndroid(url: String): Pair<String, String>? {
+        val host = AdBlocker.extractHost(url)?.trim()?.lowercase()?.trimEnd('.') ?: return null
+        if (host.isBlank() || host == "localhost" || host.matches(Regex("""\d+\.\d+\.\d+\.\d+"""))) return null
+        return try {
+            val addrs = java.net.InetAddress.getAllByName(host)
+            val v4 = addrs.firstOrNull { it is java.net.Inet4Address && !it.isLoopbackAddress }
+            val any = v4 ?: addrs.firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            val ip = any?.hostAddress?.substringBefore('%')?.trim().orEmpty()
+            if (ip.isBlank()) null else {
+                val formatted = if (ip.contains(':')) "[$ip]" else ip
+                host to formatted
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun resolveSystemDnsServers(): List<String> {
         val v4 = mutableListOf<String>()
         val v6 = mutableListOf<String>()
@@ -128,13 +151,13 @@ class BloodEngineSession(
             val props = if (network != null) cm.getLinkProperties(network) else null
             props?.dnsServers?.forEach { addr ->
                 val raw = addr.hostAddress?.substringBefore('%')?.trim().orEmpty()
-                if (raw.isEmpty() || raw == "127.0.0.1" || raw == "::1") return@forEach
+                val low = raw.lowercase()
+                if (raw.isEmpty() || raw == "127.0.0.1" || raw == "::1" || low.startsWith("fe80:")) return@forEach
                 if (raw.contains(':')) v6.add(raw) else v4.add(raw)
             }
         } catch (_: Throwable) {
         }
-        val combined = (v4 + v6).distinct().take(4)
-        return combined.ifEmpty { listOf("1.1.1.1", "8.8.8.8") }
+        return (v4 + v6 + listOf("1.1.1.1", "8.8.8.8")).distinct().take(4)
     }
 
     private fun ensureProcess(): Boolean = synchronized(lock) {
@@ -156,6 +179,7 @@ class BloodEngineSession(
         }
         val adBlockOn = prefs.adBlockEnabled
         spawnedAdBlockEnabled = adBlockOn
+        val hostRules = buildHostRules()
         val cfg = JSONObject().apply {
             put("width", viewportW.toDouble())
             put("height", viewportH.toDouble())
@@ -174,6 +198,9 @@ class BloodEngineSession(
                 put(File(context.filesDir, "fonts").absolutePath)
             })
             put("dns_servers", JSONArray(dnsServers))
+            if (hostRules.isNotBlank()) {
+                put("host_rules", hostRules)
+            }
             if (caBundle != null) {
                 put("ca_files", JSONArray().apply { put(caBundle) })
             }
@@ -348,6 +375,26 @@ class BloodEngineSession(
     }
 
     suspend fun gotoRender(url: String, wait: String = "load"): BloodRenderResult = withContext(Dispatchers.IO) {
+        val first = decodeRenderResult(execRaw(JSONObject().apply {
+            put("cmd", "goto_render")
+            put("url", url)
+            put("wait", wait)
+            put("timeout_ms", 20000)
+        }))
+        val dnsFailed = !first.meta.ok && (
+            first.meta.errorKind.equals("dns", ignoreCase = true) ||
+                first.meta.error.contains("no address found", ignoreCase = true)
+            )
+        if (!dnsFailed) return@withContext first
+
+        val resolved = resolveHostViaAndroid(url) ?: return@withContext first
+        val added = synchronized(lock) {
+            val prev = fallbackHostMap[resolved.first]
+            fallbackHostMap[resolved.first] = resolved.second
+            prev != resolved.second
+        }
+        if (!added) return@withContext first
+        synchronized(lock) { destroyLocked() }
         decodeRenderResult(execRaw(JSONObject().apply {
             put("cmd", "goto_render")
             put("url", url)
