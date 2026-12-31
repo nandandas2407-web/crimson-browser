@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+  <url>
+    <loc>https://crimson-browser.netlify.app/</loc>
+    <lastmod>2026-12-31</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/tablet-workspace.jpg</image:loc>
+      <image:title>Crimson Browser Tablet Workspace</image:title>
+      <image:caption>Crimson Browser tablet interface with live horizontal tab strip, wide omnibox, privacy stats, and pinned shortcuts.</image:caption>
+    </image:image>
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/phone-home.jpg</image:loc>
+      <image:title>Crimson Browser Phone Start Page</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/phone-privacy.jpg</image:loc>
+      <image:title>Crimson Shield Privacy Dashboard</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/phone-reader.jpg</image:loc>
+      <image:title>Crimson Browser Editorial Reader Mode</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/phone-menu.jpg</image:loc>
+      <image:title>Crimson Browser Menu Sheet</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://crimson-browser.netlify.app/assets/screens/phone-404.jpg</image:loc>
+      <image:title>Crimson Browser Default 404 Error Page</image:title>
+    </image:image>
+
+    <video:video>
+      <video:thumbnail_loc>https://crimson-browser.netlify.app/assets/video-poster.jpg</video:thumbnail_loc>
+      <video:title>Crimson Browser — 55-Second Launch Film</video:title>
+      <video:description>A 55-second tour of Crimson Browser for Android phones and tablets: dual engines, privacy shield, Reader Mode, ZIP extensions, and opt-in local MCP control.</video:description>
+      <video:content_loc>https://crimson-browser.netlify.app/assets/crimson-browser-launch.mp4</video:content_loc>
+      <video:duration>55</video:duration>
+      <video:publication_date>2026-12-31T06:30:00+00:00</video:publication_date>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
+  </url>
+</urlset>

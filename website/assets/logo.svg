@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true">
+  <title>Crimson Browser Logo</title>
+  <!-- Faceted ruby prism adapted from ic_blood_drop_launcher.xml -->
+  <polygon points="32,6 52,21 46,54 32,60 18,54 12,21" fill="#B51B35"/>
+  <polygon points="32,6 12,21 18,54 32,34" fill="#F04765"/>
+  <polygon points="32,6 52,21 46,54 32,34" fill="#811026"/>
+  <polygon points="32,14 41,25 32,38 23,25" fill="#FFE6EB" fill-opacity="0.96"/>
+  <polygon points="32,34 46,54 32,60 18,54" fill="#630B1D" fill-opacity="0.28"/>
+</svg>

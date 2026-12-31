@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const savedScheme = localStorage.getItem("color-scheme");
+      document.querySelector('meta[name="color-scheme"]').content =
+        savedScheme === "light" || savedScheme === "dark" ? savedScheme : "light dark";
+    } catch (_) {}
+  </script>
+
+  <title>Crimson Browser — Fast, Private Dual-Engine Android Browser</title>
+  <meta name="description" content="Crimson Browser is a fast, privacy-hardened, open-source dual-engine browser for Android phones and tablets. Includes built-in ad &amp; tracker blocking, Reader Mode, ZIP extensions, isolated private tabs, and opt-in local MCP control. Download the v1.0.0 arm64 APK free.">
+  <meta name="keywords" content="Crimson Browser, Android browser, private Android browser, open source Android browser, dual engine browser, tablet browser Android, Android APK download, ad blocker browser Android, reader mode browser, MCP browser Android, privacy browser, HTTPS-First browser, browser with extensions Android, nandandas2407-web">
+  <meta name="author" content="Nandan Das (@nandandas2407-web)">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="bingbot" content="index, follow">
+  <meta name="theme-color" content="#F7F3EC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)">
+  <meta name="application-name" content="Crimson Browser">
+  <meta name="apple-mobile-web-app-title" content="Crimson Browser">
+  <meta name="format-detection" content="telephone=no">
+
+  <!-- Canonical (update domain after Netlify deploy if custom domain is attached) -->
+  <link rel="canonical" href="https://crimson-browser.netlify.app/">
+
+  <!-- Icons & PWA Manifest -->
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+
+  <!-- Open Graph (Facebook, LinkedIn, Discord, Slack) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Crimson Browser">
+  <meta property="og:title" content="Crimson Browser — Fast, Private Dual-Engine Android Browser">
+  <meta property="og:description" content="Open-source Android phone and tablet browser with HTTPS-First, tracker blocking, Reader Mode, ZIP extensions, isolated private tabs, and opt-in local MCP control.">
+  <meta property="og:url" content="https://crimson-browser.netlify.app/">
+  <meta property="og:image" content="https://crimson-browser.netlify.app/assets/og-image.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Crimson Browser running on an Android phone and tablet">
+  <meta property="og:locale" content="en_US">
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Crimson Browser — Fast, Private Dual-Engine Android Browser">
+  <meta name="twitter:description" content="Privacy-hardened open-source browser for Android phones &amp; tablets. Download the v1.0.0 APK or star on GitHub.">
+  <meta name="twitter:image" content="https://crimson-browser.netlify.app/assets/og-image.jpg">
+  <meta name="twitter:image:alt" content="Crimson Browser running on an Android phone and tablet">
+
+  <!-- Preload critical self-hosted typography & hero LCP image -->
+  <link rel="preload" href="assets/fonts/fraunces-roman.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/screens/tablet-workspace.webp" as="image" type="image/webp" fetchpriority="high">
+
+  <link rel="stylesheet" href="styles.css">
+
+  <!-- Structured Data for Google & Bing Rich Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://crimson-browser.netlify.app/#website",
+        "url": "https://crimson-browser.netlify.app/",
+        "name": "Crimson Browser",
+        "description": "Fast, privacy-hardened dual-engine open-source browser for Android phones and tablets.",
+        "inLanguage": "en",
+        "publisher": { "@id": "https://crimson-browser.netlify.app/#author" }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://crimson-browser.netlify.app/#author",
+        "name": "Nandan Das",
+        "alternateName": "nandandas2407-web",
+        "url": "https://github.com/nandandas2407-web",
+        "sameAs": ["https://github.com/nandandas2407-web"]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://crimson-browser.netlify.app/#app",
+        "name": "Crimson Browser",
+        "alternateName": "Crimson Browser for Android",
+        "applicationCategory": "BrowserApplication",
+        "applicationSubCategory": "Mobile Web Browser",
+        "operatingSystem": "Android 9.0 or higher (API 28–35, arm64-v8a)",
+        "softwareVersion": "1.0.0",
+        "fileSize": "25MB",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "url": "https://crimson-browser.netlify.app/",
+        "downloadUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk",
+        "installUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0",
+        "codeRepository": "https://github.com/nandandas2407-web/crimson-browser",
+        "image": "https://crimson-browser.netlify.app/assets/og-image.jpg",
+        "screenshot": [
+          "https://crimson-browser.netlify.app/assets/screens/tablet-workspace.jpg",
+          "https://crimson-browser.netlify.app/assets/screens/phone-home.jpg",
+          "https://crimson-browser.netlify.app/assets/screens/phone-privacy.jpg",
+          "https://crimson-browser.netlify.app/assets/screens/phone-reader.jpg",
+          "https://crimson-browser.netlify.app/assets/screens/phone-menu.jpg",
+          "https://crimson-browser.netlify.app/assets/screens/phone-404.jpg"
+        ],
+        "description": "Privacy-hardened, open-source dual-engine browser for Android phones and tablets featuring HTTPS-First, ad and tracker blocking, Reader Mode with TTS and offline reading, ZIP extensions, isolated private tabs, and opt-in local MCP control.",
+        "featureList": [
+          "Dual-engine browsing (isolated native worker + hardened System WebView)",
+          "HTTPS-First mode and on-device Safe Browsing guard",
+          "Ad, tracker, and cryptominer blocker with per-site toggles",
+          "Isolated private tabs with FLAG_SECURE and one-tap Burn button",
+          "Editorial Reader Mode with 4 themes, TTS, offline saving, and translation",
+          "ZIP extensions with manifest.json and permission prompts",
+          "Tablet horizontal tab strip and side-by-side split view",
+          "Opt-in local Streamable HTTP MCP server at 127.0.0.1:9222/mcp"
+        ],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": { "@id": "https://crimson-browser.netlify.app/#author" }
+      },
+      {
+        "@type": "VideoObject",
+        "name": "Crimson Browser — 55-Second Launch Film",
+        "description": "A concise 55-second tour of Crimson Browser for Android phones and tablets: dual engines, privacy shield, Reader Mode, extensions, and local MCP control.",
+        "thumbnailUrl": ["https://crimson-browser.netlify.app/assets/video-poster.jpg"],
+        "uploadDate": "2026-12-31T06:30:00Z",
+        "duration": "PT55S",
+        "contentUrl": "https://crimson-browser.netlify.app/assets/crimson-browser-launch.mp4",
+        "embedUrl": "https://crimson-browser.netlify.app/#film",
+        "publisher": { "@id": "https://crimson-browser.netlify.app/#author" }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is Crimson Browser free and open source?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Crimson Browser is completely free, contains no ads or telemetry, and is released under the MIT License on GitHub at github.com/nandandas2407-web/crimson-browser."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which Android devices can run the APK?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The v1.0.0 APK targets Android 9.0 and newer (API 28–35) on 64-bit arm64-v8a phones, tablets, and foldables. It is 16 KB page-size ready."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I install Crimson Browser from the APK?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Download crimson-browser-arm64-debug.apk from the Download button or GitHub Releases, open it on your Android device, and allow installation from your browser or file manager. Developers can also install via adb install -r crimson-browser-arm64-debug.apk."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why does Crimson Browser have two engines?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Crimson pairs a lightweight, process-isolated native worker engine with a hardened Android System WebView toggle. Because the native engine is pre-alpha and its TLS code has not been third-party audited, you can switch any tab to System WebView in one tap for banking, logins, DRM video, or complex web apps."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What is the built-in MCP server and is it safe?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "MCP support lets an AI agent on your computer control a visible tab over Streamable HTTP at http://127.0.0.1:9222/mcp using adb port forwarding. It is off by default, listens on loopback only, requires a random bearer token, rejects browser Origin headers, never exposes private tabs, cookies, or passwords, shows an Agent connected bar with a Stop button, and asks before submitting forms, buying, deleting, or sending."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I install browser extensions?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Crimson Browser supports installing .zip extensions with a manifest.json and permission prompt, along with a built-in extension guide you can copy to author new extensions quickly."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why is the v1.0.0 download named debug?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "The v1.0.0 release APK is signed with Android's automated CI debug keystore so you can sideload and test it immediately on arm64-v8a devices without building from source. An unsigned release APK is also produced by GitHub Actions on every build."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Subtle paper grain layer for tactile warmth -->
+  <div class="paper-grain" aria-hidden="true"></div>
+
+  <!-- Header -->
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Crimson Browser Home">
+        <img src="assets/logo.svg" alt="" width="30" height="30" class="brand-mark">
+        <span class="brand-name">Crimson</span>
+      </a>
+
+      <nav class="site-nav" id="primary-nav" aria-label="Primary navigation">
+        <a href="#film">Film</a>
+        <a href="#engines">Engines</a>
+        <a href="#features">Features</a>
+        <a href="#screens">Screens</a>
+        <a href="#mcp">MCP</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn-star"
+           href="https://github.com/nandandas2407-web/crimson-browser"
+           target="_blank"
+           rel="noopener noreferrer"
+           aria-label="Star Crimson Browser on GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 16.9l-5.84 3.06 1.11-6.5-4.72-4.6 6.53-.95L12 2z"/>
+          </svg>
+          <span class="star-label">Star</span>
+          <span class="star-count" data-gh-stars aria-live="polite" hidden></span>
+        </a>
+
+        <a class="btn btn-primary btn-sm header-download"
+           href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+           download="crimson-browser-arm64-debug.apk">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>APK</span>
+        </a>
+
+        <button class="icon-btn theme-toggle" type="button" id="theme-toggle" aria-label="Toggle color theme" title="Toggle light/dark theme">
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <span class="sr-only theme-label-light">Switch to light theme</span>
+          <span class="sr-only theme-label-dark">Switch to dark theme</span>
+        </button>
+
+        <button class="icon-btn nav-toggle" type="button" id="nav-toggle" aria-controls="mobile-menu" aria-expanded="false" aria-label="Open menu">
+          <svg class="icon-menu" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"/>
+            <line x1="4" y1="12" x2="20" y2="12"/>
+            <line x1="4" y1="17" x2="20" y2="17"/>
+          </svg>
+          <svg class="icon-close" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="6" y1="18" x2="18" y2="6"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile slide-down drawer -->
+    <div class="mobile-menu" id="mobile-menu" hidden>
+      <nav aria-label="Mobile navigation">
+        <a href="#film">Watch Launch Film</a>
+        <a href="#engines">Dual-Engine Switch</a>
+        <a href="#features">Features</a>
+        <a href="#screens">Screenshots</a>
+        <a href="#mcp">Local MCP Control</a>
+        <a href="#download">Download APK</a>
+        <a href="#faq">FAQ</a>
+        <div class="mobile-menu-cta">
+          <a class="btn btn-primary" href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">
+            Download v1.0.0 APK (25 MB)
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer">
+            Star on GitHub
+          </a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Open-source Android browser · Version 1.0.0</p>
+          <h1>A <em>calmer</em>, sharper browser for Android.</h1>
+          <p class="hero-lead">
+            Built for both phone thumbs and tablet desks. Crimson pairs a lightweight dual-engine
+            design with HTTPS-First privacy, editorial Reader Mode, ZIP extensions, and optional
+            local MCP control—with zero ads or telemetry.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary btn-lg"
+               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+               download="crimson-browser-arm64-debug.apk">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download APK</span>
+            </a>
+
+            <a class="btn btn-secondary btn-lg"
+               href="https://github.com/nandandas2407-web/crimson-browser"
+               target="_blank"
+               rel="noopener noreferrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.42.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/>
+              </svg>
+              <span>Star on GitHub</span>
+              <span class="btn-meta" data-gh-stars hidden></span>
+            </a>
+          </div>
+
+          <div class="hero-meta">
+            <span>Android 9+ (API 28–35)</span>
+            <span aria-hidden="true">·</span>
+            <span>arm64-v8a</span>
+            <span aria-hidden="true">·</span>
+            <span>25 MB APK</span>
+            <span aria-hidden="true">·</span>
+            <a href="#film" class="text-link">Watch 55s film</a>
+          </div>
+        </div>
+
+        <figure class="hero-visual">
+          <div class="device-frame device-tablet">
+            <picture>
+              <source srcset="assets/screens/tablet-workspace.webp" type="image/webp">
+              <img src="assets/screens/tablet-workspace.jpg"
+                   alt="Crimson Browser tablet workspace showing the top tab strip, omnibox, privacy counters, and pinned shortcuts"
+                   width="1440"
+                   height="900"
+                   fetchpriority="high"
+                   decoding="async">
+            </picture>
+          </div>
+          <figcaption class="hero-caption">
+            Tablet workspace (<code>sw600dp+</code>) — live horizontal tab strip, engine switcher, and quick-access shortcuts.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Launch Film -->
+    <section class="section film-section" id="film" aria-labelledby="film-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-label">Launch Film</p>
+          <h2 id="film-heading">Fifty-five seconds with Crimson.</h2>
+          <p class="section-intro">
+            A calm walkthrough of the interface, privacy shield, reader mode, extensions,
+            and local MCP workflow—rendered at 1080p with original sound.
+          </p>
+        </div>
+
+        <div class="film-shell">
+          <video id="launch-video"
+                 class="film-player"
+                 controls
+                 playsinline
+                 loading="lazy"
+                 preload="metadata"
+                 width="1920"
+                 height="1080"
+                 poster="assets/video-poster.webp"
+                 aria-label="Crimson Browser 55-second launch film">
+            <source src="assets/crimson-browser-launch.mp4" type="video/mp4">
+            Your browser does not support HTML5 video.
+            <a href="assets/crimson-browser-launch.mp4">Download the launch video (MP4, 8.9 MB)</a>.
+          </video>
+
+          <div class="film-chapters" role="group" aria-label="Jump to video chapter">
+            <button type="button" class="chapter-btn is-active" data-seek="0"><span>0:00</span> Intro</button>
+            <button type="button" class="chapter-btn" data-seek="12"><span>0:12</span> Typing &amp; Scroll</button>
+            <button type="button" class="chapter-btn" data-seek="22"><span>0:22</span> Extensions &amp; Tools</button>
+            <button type="button" class="chapter-btn" data-seek="33"><span>0:33</span> Privacy Shield</button>
+            <button type="button" class="chapter-btn" data-seek="42"><span>0:42</span> Reader &amp; MCP</button>
+            <button type="button" class="chapter-btn" data-seek="50"><span>0:50</span> Get the APK</button>
+          </div>
+
+          <div class="film-foot">
+            <span>1920 × 1080 · 30 fps · H.264 / AAC · 8.9 MB</span>
+            <a href="assets/crimson-browser-launch.mp4" download="crimson-browser-launch-55s.mp4" class="text-link">
+              Download MP4
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dual Engine Interactive Comparison -->
+    <section class="section" id="engines" aria-labelledby="engines-heading">
+      <div class="container">
+        <div class="engine-layout">
+          <div class="engine-copy">
+            <p class="section-label">Dual-Engine Architecture</p>
+            <h2 id="engines-heading">Two engines, one quiet switch.</h2>
+            <p class="section-intro">
+              Every tab lets you pick the right tool for the page. Browse lightweight articles
+              in a crash-isolated native worker, or tap once to hand DRM video, banking, and
+              heavy web apps to hardened Android System WebView.
+            </p>
+
+            <div class="segmented" role="tablist" aria-label="Compare browser engines">
+              <button type="button"
+                      class="segmented-btn"
+                      role="tab"
+                      id="tab-native"
+                      aria-selected="true"
+                      aria-controls="panel-native"
+                      data-engine="native">
+                Native Worker
+              </button>
+              <button type="button"
+                      class="segmented-btn"
+                      role="tab"
+                      id="tab-webview"
+                      aria-selected="false"
+                      aria-controls="panel-webview"
+                      data-engine="webview">
+                System WebView
+              </button>
+            </div>
+          </div>
+
+          <div class="engine-panel-wrap">
+            <div class="engine-panel" id="panel-native" role="tabpanel" aria-labelledby="tab-native">
+              <div class="engine-panel-head">
+                <span class="engine-tag engine-tag-ruby">Isolated OS Process</span>
+                <span class="engine-meta">arm64-v8a · 16 KB aligned</span>
+              </div>
+              <h3>Lightweight, process-isolated browsing</h3>
+              <p>
+                Each native tab runs inside its own worker executable over binary stdin/stdout
+                frames—so a runaway page never takes down your browser UI. Direct inline typing,
+                cursor editing, and scroll-safe tap mapping keep pages responsive.
+              </p>
+              <ul class="clean-list">
+                <li>Single-round-trip navigation and rendering pipeline</li>
+                <li>Shared ad, tracker, and cryptominer domain blocker</li>
+                <li>Built-in error pages (<code>404</code>, <code>5xx</code>, DNS, TLS, timeout)</li>
+                <li>Best for reading, docs, tools, and local MCP inspection</li>
+              </ul>
+            </div>
+
+            <div class="engine-panel" id="panel-webview" role="tabpanel" aria-labelledby="tab-webview" hidden>
+              <div class="engine-panel-head">
+                <span class="engine-tag engine-tag-sage">Hardened Sandbox</span>
+                <span class="engine-meta">Android System WebView</span>
+              </div>
+              <h3>Full modern web compatibility</h3>
+              <p>
+                Switch any single tab to System WebView without changing your other tabs.
+                Locked down with strict defaults while supporting video, DRM, passkeys,
+                complex SPAs, and bank logins.
+              </p>
+              <ul class="clean-list">
+                <li><code>allowFileAccess</code> and <code>allowContentAccess</code> disabled</li>
+                <li>Google Safe Browsing enabled and popup blocker on</li>
+                <li>Per-tab private and desktop-mode isolation</li>
+                <li>Automatic fallback on non-arm64 devices</li>
+              </ul>
+            </div>
+
+            <aside class="disclosure-note" aria-label="Security disclosure">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="8" x2="12" y2="12"/>
+                <line x1="12" y1="16" x2="12.01" y2="16"/>
+              </svg>
+              <p>
+                <strong>Honest security note:</strong> The bundled native engine is pre-alpha and
+                its custom TLS stack has not yet undergone a third-party audit. Use the one-tap
+                <strong>System WebView</strong> toggle for banking, authentication, or sensitive sessions.
+              </p>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Editorial Feature Stories -->
+    <section class="section features-section" id="features" aria-labelledby="features-heading">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-label">Designed for Real Days</p>
+          <h2 id="features-heading">Thoughtful defaults, nothing shouted.</h2>
+          <p class="section-intro">
+            Every control lives where your hand expects it—whether you are reading one-handed
+            on a phone or juggling research tabs on a tablet.
+          </p>
+        </div>
+
+        <!-- Feature Row 1 -->
+        <article class="feature-row">
+          <div class="feature-copy">
+            <span class="feature-num">01</span>
+            <h3>Made for thumbs on phones and space on tablets.</h3>
+            <p>
+              Keep the omnibox at the bottom or top with safe status-bar and gesture-bar insets.
+              On tablets and foldables (<code>sw600dp+</code>), Crimson switches to a desktop-style
+              horizontal tab strip with side-by-side split view and keyboard shortcuts.
+            </p>
+            <ul class="detail-points">
+              <li><strong>Inline typing &amp; fixed scrolling:</strong> Keyboard opens directly on page fields, and scrolling up never accidentally reloads the page.</li>
+              <li><strong>Per-tab settings:</strong> Private mode and desktop user-agent stay scoped to the tab you toggled.</li>
+              <li><strong>Tab groups &amp; search:</strong> Reliable tab restoration across restarts, undo-close, and instant tab search.</li>
+            </ul>
+          </div>
+          <div class="feature-media media-pair">
+            <button type="button" class="shot-trigger phone-frame" data-shot="1" aria-label="Enlarge Phone Start Page screenshot">
+              <picture>
+                <source srcset="assets/screens/phone-home.webp" type="image/webp">
+                <img src="assets/screens/phone-home.jpg" alt="Crimson Browser phone start page with bottom omnibox" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </button>
+            <button type="button" class="shot-trigger phone-frame offset-down" data-shot="2" aria-label="Enlarge Menu Sheet screenshot">
+              <picture>
+                <source srcset="assets/screens/phone-menu.webp" type="image/webp">
+                <img src="assets/screens/phone-menu.jpg" alt="Crimson Browser balanced 6 by 3 menu sheet" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </button>
+          </div>
+        </article>
+
+        <!-- Feature Row 2 -->
+        <article class="feature-row is-reversed">
+          <div class="feature-copy">
+            <span class="feature-num">02</span>
+            <h3>Privacy that works quietly in the background.</h3>
+            <p>
+              HTTPS-First upgrades remote HTTP links automatically. On-device Safe Browsing
+              checks for phishing patterns, punycode lookalikes, risky schemes, and direct
+              executable downloads before you get caught off guard.
+            </p>
+            <ul class="detail-points">
+              <li><strong>Crimson Shield:</strong> Live tracker and HTTPS-upgrade counts, auto-updating ad-block lists, and per-site JavaScript, ad-block, camera, and location rules.</li>
+              <li><strong>True Private Tabs:</strong> Cookies work normally inside a private session without leaking into history or the Downloads list, with optional <code>FLAG_SECURE</code> blocking.</li>
+              <li><strong>One-tap Burn:</strong> Close every tab and clear cookies, cache, history, and site storage in a single tap.</li>
+            </ul>
+          </div>
+          <div class="feature-media media-single">
+            <button type="button" class="shot-trigger phone-frame" data-shot="3" aria-label="Enlarge Privacy Shield screenshot">
+              <picture>
+                <source srcset="assets/screens/phone-privacy.webp" type="image/webp">
+                <img src="assets/screens/phone-privacy.jpg" alt="Crimson Shield privacy dashboard showing trackers blocked and HTTPS upgrades" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </button>
+          </div>
+        </article>
+
+        <!-- Feature Row 3 -->
+        <article class="feature-row">
+          <div class="feature-copy">
+            <span class="feature-num">03</span>
+            <h3>Reader Mode crafted for long articles.</h3>
+            <p>
+              Strip away clutter, popups, and sticky banners with a single tap. Pick from Light,
+              Sepia, Midnight, or OLED Black themes, tune text size to your comfort, and read at
+              your own pace with word count and reading-time estimates.
+            </p>
+            <ul class="detail-points">
+              <li><strong>Offline reading:</strong> Save clean articles for flights, commutes, or low-signal days.</li>
+              <li><strong>Listen hands-free:</strong> Built-in text-to-speech playback and quick translation.</li>
+              <li><strong>Tablet side panel:</strong> Open Reader Mode alongside the live webpage instead of covering it.</li>
+            </ul>
+          </div>
+          <div class="feature-media media-single">
+            <button type="button" class="shot-trigger phone-frame" data-shot="4" aria-label="Enlarge Reader Mode screenshot">
+              <picture>
+                <source srcset="assets/screens/phone-reader.webp" type="image/webp">
+                <img src="assets/screens/phone-reader.jpg" alt="Crimson Browser Reader Mode showing serif typography, reading time, and theme options" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </button>
+          </div>
+        </article>
+
+        <!-- Feature Row 4 -->
+        <article class="feature-row is-reversed">
+          <div class="feature-copy">
+            <span class="feature-num">04</span>
+            <h3>Extensions, real page tools, and honest errors.</h3>
+            <p>
+              Install <code>.zip</code> extensions with <code>manifest.json</code> and clear
+              permission prompts—plus a built-in extension guide you can copy straight into any
+              coding assistant to build your own.
+            </p>
+            <ul class="detail-points">
+              <li><strong>Downloads &amp; Bookmarks:</strong> Real progress tracking with pause, retry, and open; bookmark folders with JSON import/export; encrypted sync between devices.</li>
+              <li><strong>Password Autofill:</strong> Works with Android's native password manager instead of inventing a risky vault.</li>
+              <li><strong>Helpful 404 &amp; diagnostics:</strong> Clean error pages with Retry, Open in WebView, and expandable diagnostics when a site fails to load.</li>
+            </ul>
+          </div>
+          <div class="feature-media media-single">
+            <button type="button" class="shot-trigger phone-frame" data-shot="5" aria-label="Enlarge Default 404 Page screenshot">
+              <picture>
+                <source srcset="assets/screens/phone-404.webp" type="image/webp">
+                <img src="assets/screens/phone-404.jpg" alt="Crimson Browser default 404 error page with Retry and Open in WebView buttons" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </button>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Screenshots Gallery -->
+    <section class="section gallery-section" id="screens" aria-labelledby="screens-heading">
+      <div class="container">
+        <div class="section-head section-head-row">
+          <div>
+            <p class="section-label">Interface Previews</p>
+            <h2 id="screens-heading">Every screen, up close.</h2>
+          </div>
+          <p class="gallery-hint">Tap any screen to inspect full size.</p>
+        </div>
+
+        <div class="gallery-grid" role="list">
+          <button type="button" class="gallery-card is-wide shot-trigger" role="listitem" data-shot="0">
+            <div class="gallery-thumb gallery-thumb-wide">
+              <picture>
+                <source srcset="assets/screens/tablet-workspace.webp" type="image/webp">
+                <img src="assets/screens/tablet-workspace.jpg" alt="Tablet workspace with live tab strip and shortcut grid" width="1440" height="900" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Tablet Workspace</strong>
+              <span>Tab strip, wide omnibox &amp; shortcuts</span>
+            </div>
+          </button>
+
+          <button type="button" class="gallery-card shot-trigger" role="listitem" data-shot="1">
+            <div class="gallery-thumb">
+              <picture>
+                <source srcset="assets/screens/phone-home.webp" type="image/webp">
+                <img src="assets/screens/phone-home.jpg" alt="Phone start page with bottom address bar" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Start Page</strong>
+              <span>Bottom pill omnibox &amp; Burn button</span>
+            </div>
+          </button>
+
+          <button type="button" class="gallery-card shot-trigger" role="listitem" data-shot="2">
+            <div class="gallery-thumb">
+              <picture>
+                <source srcset="assets/screens/phone-menu.webp" type="image/webp">
+                <img src="assets/screens/phone-menu.jpg" alt="Balanced 6 by 3 browser menu sheet" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Menu Sheet</strong>
+              <span>Navigation, extensions &amp; tools</span>
+            </div>
+          </button>
+
+          <button type="button" class="gallery-card shot-trigger" role="listitem" data-shot="3">
+            <div class="gallery-thumb">
+              <picture>
+                <source srcset="assets/screens/phone-privacy.webp" type="image/webp">
+                <img src="assets/screens/phone-privacy.jpg" alt="Crimson Shield privacy dashboard" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Crimson Shield</strong>
+              <span>Tracker counts &amp; HTTPS upgrades</span>
+            </div>
+          </button>
+
+          <button type="button" class="gallery-card shot-trigger" role="listitem" data-shot="4">
+            <div class="gallery-thumb">
+              <picture>
+                <source srcset="assets/screens/phone-reader.webp" type="image/webp">
+                <img src="assets/screens/phone-reader.jpg" alt="Reader Mode with light, sepia, midnight, and OLED palettes" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Reader Mode</strong>
+              <span>4 themes, word count &amp; read time</span>
+            </div>
+          </button>
+
+          <button type="button" class="gallery-card shot-trigger" role="listitem" data-shot="5">
+            <div class="gallery-thumb">
+              <picture>
+                <source srcset="assets/screens/phone-404.webp" type="image/webp">
+                <img src="assets/screens/phone-404.jpg" alt="Built-in 404 error page with retry and WebView option" width="756" height="1344" loading="lazy" decoding="async">
+              </picture>
+            </div>
+            <div class="gallery-caption">
+              <strong>Default 404 Page</strong>
+              <span>Retry, Open in WebView &amp; logs</span>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Local MCP Server Section -->
+    <section class="section mcp-section" id="mcp" aria-labelledby="mcp-heading">
+      <div class="container">
+        <div class="mcp-card">
+          <div class="mcp-copy">
+            <p class="section-label">Built for Developers &amp; Agents</p>
+            <h2 id="mcp-heading">Opt-in local MCP control, safely on loopback.</h2>
+            <p>
+              Toggle it on in Settings to expose a Streamable HTTP Model Context Protocol server
+              at <code>http://127.0.0.1:9222/mcp</code>. An AI agent on your computer can open
+              pages, read Markdown, click viewport coordinates, type, scroll, and capture
+              screenshots on the visible tab—over your USB cable via <code>adb forward</code>.
+            </p>
+
+            <ul class="mcp-rules">
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Off by default; listens strictly on <code>127.0.0.1</code></span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Requires a random token and rejects browser <code>Origin</code> headers</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Never exposes private tabs, saved cookies, or passwords</span>
+              </li>
+              <li>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Live <em>Agent connected</em> banner with Stop button &amp; form-submit confirmation</span>
+              </li>
+            </ul>
+          </div>
+
+          <div class="mcp-code-wrap">
+            <div class="code-tabs" role="tablist" aria-label="MCP setup snippets">
+              <button type="button" class="code-tab is-active" role="tab" aria-selected="true" data-snippet="adb">adb forward</button>
+              <button type="button" class="code-tab" role="tab" aria-selected="false" data-snippet="json">MCP config</button>
+            </div>
+
+            <div class="code-box">
+              <button type="button" class="copy-btn" id="copy-code-btn" aria-label="Copy command">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                </svg>
+                <span id="copy-code-label">Copy</span>
+              </button>
+              <pre id="snippet-adb"><code># 1. Forward port 9222 over USB
+adb forward tcp:9222 tcp:9222
+
+# 2. Verify /mcp responds (token required)
+curl -X POST http://127.0.0.1:9222/mcp \
+  -H "Authorization: Bearer &lt;YOUR_TOKEN&gt;" \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'</code></pre>
+              <pre id="snippet-json" hidden><code>{
+  "mcpServers": {
+    "crimson-browser": {
+      "url": "http://127.0.0.1:9222/mcp",
+      "headers": {
+        "Authorization": "Bearer &lt;YOUR_TOKEN&gt;"
+      }
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Section -->
+    <section class="section download-section" id="download" aria-labelledby="download-heading">
+      <div class="container">
+        <div class="download-card">
+          <div class="download-left">
+            <img src="assets/logo.svg" alt="" width="44" height="44" class="download-logo">
+            <div>
+              <p class="section-label">Direct Download</p>
+              <h2 id="download-heading">Crimson Browser v1.0.0</h2>
+              <p class="download-sub">
+                Signed arm64-v8a debug APK built automatically on GitHub Actions.
+                Android 9.0+ (API 28–35) · 25.0 MB · 16 KB page-size ready.
+              </p>
+            </div>
+          </div>
+
+          <div class="download-actions">
+            <a class="btn btn-primary btn-lg"
+               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+               download="crimson-browser-arm64-debug.apk">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>Download APK (25 MB)</span>
+            </a>
+
+            <div class="download-links">
+              <a href="https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer" class="text-link">Release notes</a>
+              <span aria-hidden="true">·</span>
+              <a href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer" class="text-link">Star on GitHub</a>
+              <span aria-hidden="true">·</span>
+              <a href="https://github.com/nandandas2407-web/crimson-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" class="text-link">MIT License</a>
+            </div>
+          </div>
+
+          <ol class="install-steps">
+            <li>
+              <span class="step-num">1</span>
+              <div>
+                <strong>Download the APK</strong>
+                <span>Direct from the official GitHub Release — no mirrors or wrappers.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <div>
+                <strong>Install on Android</strong>
+                <span>Open the file on your device, or run <code>adb install -r crimson-browser-arm64-debug.apk</code>.</span>
+              </div>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <div>
+                <strong>Browse your way</strong>
+                <span>Switch engines per tab, enable Reader Mode, or import a ZIP extension anytime.</span>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ Accordion -->
+    <section class="section faq-section" id="faq" aria-labelledby="faq-heading">
+      <div class="container faq-container">
+        <div class="faq-head">
+          <div>
+            <p class="section-label">Questions</p>
+            <h2 id="faq-heading">Frequently asked questions.</h2>
+          </div>
+          <button type="button" class="text-btn" id="faq-toggle-all" aria-expanded="false">
+            Expand all
+          </button>
+        </div>
+
+        <div class="accordion" id="faq-accordion">
+          <details>
+            <summary>Is Crimson Browser free and open source?</summary>
+            <div class="details-body">
+              <p>
+                Yes. Crimson Browser is free with no ads, subscriptions, or hidden telemetry.
+                The complete Android app and engine source live under the MIT License at
+                <a href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer">github.com/nandandas2407-web/crimson-browser</a>.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Which Android devices are supported?</summary>
+            <div class="details-body">
+              <p>
+                The v1.0.0 APK runs on Android 9.0 and newer (API 28–35) across 64-bit
+                <code>arm64-v8a</code> phones, tablets, and foldables. Tablet layouts activate
+                automatically on <code>sw600dp+</code> displays with a horizontal tab strip and split panel.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>How do I install the APK safely?</summary>
+            <div class="details-body">
+              <p>
+                Tap <strong>Download APK</strong> to fetch <code>crimson-browser-arm64-debug.apk</code>
+                directly from the project's GitHub Release. Open it from your Downloads notification
+                and approve installation, or install over USB with
+                <code>adb install -r crimson-browser-arm64-debug.apk</code>.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Why include both a native engine and System WebView?</summary>
+            <div class="details-body">
+              <p>
+                Each engine has distinct strengths. The native worker keeps tabs lightweight and
+                process-isolated, while Android System WebView offers full compatibility for video,
+                DRM, passkeys, and banking. Because the native engine's TLS code is pre-alpha and
+                unaudited, you can switch any sensitive tab to WebView in one tap.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>How does local MCP control keep my browsing safe?</summary>
+            <div class="details-body">
+              <p>
+                MCP is off by default and binds strictly to <code>127.0.0.1:9222/mcp</code>.
+                It demands a random bearer token, rejects web-page <code>Origin</code> headers,
+                never exposes private tabs, cookies, or passwords, displays an
+                <em>Agent connected</em> banner with a Stop button, and asks before submitting
+                forms, buying, deleting, or sending anything.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Can I add my own browser extensions?</summary>
+            <div class="details-body">
+              <p>
+                Yes. Import any <code>.zip</code> extension containing a <code>manifest.json</code>
+                and review its permissions before installing. Crimson also includes a copyable
+                extension guide sheet you can hand to a coding assistant to create new extensions.
+              </p>
+            </div>
+          </details>
+
+          <details>
+            <summary>Why does the filename say “debug”?</summary>
+            <div class="details-body">
+              <p>
+                GitHub Actions signs the installable v1.0.0 build with Android's automated debug
+                key so anyone can download and test it immediately on arm64-v8a hardware. You can
+                also inspect the workflow or compile an unsigned release build straight from source.
+              </p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <img src="assets/logo.svg" alt="" width="28" height="28" class="brand-mark">
+          <span class="brand-name">Crimson Browser</span>
+        </a>
+        <p class="footer-tagline">
+          A calm, privacy-hardened dual-engine browser for Android phones and tablets.
+          Built in the open by <a href="https://github.com/nandandas2407-web" target="_blank" rel="noopener noreferrer">Nandan Das</a>.
+        </p>
+        <a class="btn-star footer-star"
+           href="https://github.com/nandandas2407-web/crimson-browser"
+           target="_blank"
+           rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2l2.92 5.91 6.53.95-4.72 4.6 1.11 6.5L12 16.9l-5.84 3.06 1.11-6.5-4.72-4.6 6.53-.95L12 2z"/>
+          </svg>
+          <span>Star on GitHub</span>
+          <span class="star-count" data-gh-stars hidden></span>
+        </a>
+      </div>
+
+      <div class="footer-col">
+        <h3>Product</h3>
+        <ul>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">Download v1.0.0 APK</a></li>
+          <li><a href="#film">Launch Film</a></li>
+          <li><a href="#engines">Dual-Engine Switch</a></li>
+          <li><a href="#screens">Screenshots</a></li>
+          <li><a href="#mcp">Local MCP Server</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Open Source</h3>
+        <ul>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser/releases" target="_blank" rel="noopener noreferrer">All Releases</a></li>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser/issues" target="_blank" rel="noopener noreferrer">Report an Issue</a></li>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Creator</h3>
+        <ul>
+          <li><a href="https://github.com/nandandas2407-web" target="_blank" rel="noopener noreferrer">@nandandas2407-web</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="sitemap.xml">Sitemap</a></li>
+          <li><a href="robots.txt">robots.txt</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="container footer-bottom">
+      <p>© 2026 Crimson Browser · MIT Licensed · Crafted by <a href="https://github.com/nandandas2407-web" target="_blank" rel="noopener noreferrer">nandandas2407-web</a></p>
+      <p>Zero cookies · Zero analytics · Self-hosted fonts</p>
+    </div>
+  </footer>
+
+  <!-- Lightbox Dialog (native <dialog> with light-dismiss + fallback) -->
+  <dialog id="lightbox" closedby="any" aria-label="Screenshot preview">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <div class="lightbox-meta">
+          <strong id="lightbox-title">Tablet Workspace</strong>
+          <span id="lightbox-desc">Tab strip, wide omnibox &amp; shortcuts</span>
+        </div>
+        <button type="button" class="icon-btn lightbox-close" id="lightbox-close" aria-label="Close preview">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="6" y1="18" x2="18" y2="6"/>
+          </svg>
+        </button>
+      </div>
+      <div class="lightbox-stage">
+        <button type="button" class="lightbox-nav lightbox-prev" id="lightbox-prev" aria-label="Previous screenshot">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <img id="lightbox-img" src="assets/screens/tablet-workspace.webp" alt="Screenshot preview">
+        <button type="button" class="lightbox-nav lightbox-next" id="lightbox-next" aria-label="Next screenshot">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="script.js" defer></script>
+</body>
+</html>

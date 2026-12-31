@@ -4,8 +4,16 @@ on:
   push:
     branches: [ main ]
     tags: [ "v*" ]
+    paths-ignore:
+      - "website/**"
+      - "docs/**"
+      - "README.md"
   pull_request:
     branches: [ main ]
+    paths-ignore:
+      - "website/**"
+      - "docs/**"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
