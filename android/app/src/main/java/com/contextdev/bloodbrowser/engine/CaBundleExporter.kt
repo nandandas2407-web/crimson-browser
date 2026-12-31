@@ -15,7 +15,14 @@ import javax.net.ssl.X509TrustManager
 object CaBundleExporter {
     fun ensureBundle(context: Context): String? {
         val out = File(context.filesDir, "ca-bundle.pem")
-        if (out.exists() && out.length() > 10_000) return out.absolutePath
+        if (out.exists() && out.length() > 10_000) {
+            val valid = try {
+                out.bufferedReader().use { it.readLine()?.contains("BEGIN CERTIFICATE") == true }
+            } catch (_: Exception) {
+                false
+            }
+            if (valid) return out.absolutePath
+        }
         return try {
             val certs = collectSystemCertificates()
             if (certs.isEmpty()) return null

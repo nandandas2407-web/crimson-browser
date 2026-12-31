@@ -810,17 +810,23 @@ class MainActivity : AppCompatActivity() {
                     ): WebResourceResponse? {
                         val reqUrl = request.url.toString()
                         val reqHost = AdBlocker.extractHost(reqUrl)
-                        val pageHost = AdBlocker.extractHost(tab.url)
+                        val pageHost = tab.currentPageHost.ifBlank { AdBlocker.extractHost(reqUrl).orEmpty() }
                         val extHosts = cachedExtBlockedHosts
-                        val extBlocked = reqHost != null && extHosts.isNotEmpty() && (
+                        val extBlocked = !request.isForMainFrame && reqHost != null && extHosts.isNotEmpty() && (
                             extHosts.contains(reqHost) ||
                                 extHosts.any { reqHost.endsWith(".$it") }
                         )
-                        val blocked = extBlocked || AdBlocker.shouldBlockUrl(reqUrl, pageHost, prefs.adBlockEnabled, prefs.allowlistedHosts)
+                        val blocked = extBlocked || AdBlocker.shouldBlockRequest(
+                            url = reqUrl,
+                            pageHost = pageHost,
+                            isMainFrame = request.isForMainFrame,
+                            enabled = prefs.adBlockEnabled,
+                            allowlisted = prefs.allowlistedHosts
+                        )
                         recordNetworkLog(tab.id, "${if (blocked) "[BLOCKED]" else "[REQ]"} ${request.method} ${reqUrl.take(120)}")
                         if (blocked) {
-                            tab.blockedCount += 1
-                            prefs.totalBlocked += 1
+                            synchronized(tab) { tab.blockedCount += 1 }
+                            runOnUiThread { prefs.totalBlocked += 1 }
                             return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
                         }
                         return super.shouldInterceptRequest(view, request)
@@ -858,7 +864,8 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                         tab.url = url
-                        tab.blockedCount = 0
+                        tab.currentPageHost = AdBlocker.extractHost(url).orEmpty()
+                        synchronized(tab) { tab.blockedCount = 0 }
                         tabNetworkLogs[tab.id]?.clear()
                         tabConsoleLogs[tab.id]?.clear()
                         tabErrors.remove(tab.id)
@@ -869,12 +876,17 @@ class MainActivity : AppCompatActivity() {
 
                     override fun onPageFinished(view: WebView, url: String) {
                         tab.url = url
+                        val host = AdBlocker.extractHost(url).orEmpty()
+                        tab.currentPageHost = host
                         tab.title = view.title.orEmpty().ifBlank { url }
                         tab.canGoBack = view.canGoBack()
                         tab.canGoForward = view.canGoForward()
                         if (!tabErrors.containsKey(tab.id)) {
                             prefs.pagesLoaded += 1
                             if (!tab.isPrivate) db.addHistory(tab.title, url)
+                            if (prefs.adBlockEnabled && (host.isBlank() || !prefs.isHostAllowlisted(host))) {
+                                view.evaluateJavascript(AdBlocker.cosmeticHideJs, null)
+                            }
                             injectExtensionsIntoWebView(view, url)
                         }
                         setLoading(tab, false, 100)
@@ -1088,6 +1100,7 @@ class MainActivity : AppCompatActivity() {
         tabErrors.remove(tab.id)
         hideErrorPage()
         tab.url = url
+        tab.currentPageHost = AdBlocker.extractHost(url).orEmpty()
         tab.lastVisited = System.currentTimeMillis()
         renderActiveTabUi()
         if (tab.engine == EngineMode.BLOOD) {
@@ -1182,7 +1195,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTabFromBlood(tab: BrowserTab, url: String, title: String, back: Boolean, fwd: Boolean) {
-        if (url.isNotBlank()) tab.url = url
+        if (url.isNotBlank()) {
+            tab.url = url
+            tab.currentPageHost = AdBlocker.extractHost(url).orEmpty()
+        }
         tab.title = title.ifBlank { tab.url }
         tab.canGoBack = back
         tab.canGoForward = fwd
@@ -1596,12 +1612,17 @@ class MainActivity : AppCompatActivity() {
                             applyAllWebViewSettings()
                             syncMcpServerState()
                             val cur = currentTab()
-                            bloodSessions[cur.id]?.let { s ->
+                            val existing = bloodSessions[cur.id]
+                            if (existing != null && existing.spawnedAdBlockEnabled != prefs.adBlockEnabled) {
+                                restartBloodSessionsForAdBlock(cur)
+                            } else if (existing != null) {
                                 lifecycleScope.launch {
-                                    s.setDark(prefs.forceDarkPages)
-                                    s.setScripts(prefs.javascriptEnabled)
-                                    renderBloodFrame(cur, s)
+                                    existing.setDark(prefs.forceDarkPages)
+                                    existing.setScripts(prefs.javascriptEnabled)
+                                    renderBloodFrame(cur, existing)
                                 }
+                            } else if (cur.engine == EngineMode.WEBVIEW && !cur.isNewTab) {
+                                webViews[cur.id]?.reload()
                             }
                         },
                         onThemeChanged = { app.applyTheme(it) },
@@ -2075,6 +2096,20 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun restartBloodSessionsForAdBlock(activeTab: BrowserTab) {
+        val staleIds = bloodSessions.entries
+            .filter { it.value.spawnedAdBlockEnabled != prefs.adBlockEnabled }
+            .map { it.key }
+        staleIds.forEach { id ->
+            bloodSessions.remove(id)?.close()
+        }
+        if (staleIds.contains(activeTab.id) && activeTab.engine == EngineMode.BLOOD && !activeTab.isNewTab) {
+            loadInActiveTab(activeTab.url, bypassSafety = true)
+        } else if (activeTab.engine == EngineMode.WEBVIEW && !activeTab.isNewTab) {
+            webViews[activeTab.id]?.reload()
+        }
+    }
+
     private fun showSiteSecurityDialog() {
         PrivacySheet.show(
             context = this,
@@ -2082,6 +2117,12 @@ class MainActivity : AppCompatActivity() {
             tab = currentTab(),
             onSettingsChanged = {
                 applyAllWebViewSettings()
+                val cur = currentTab()
+                if (bloodSessions.values.any { it.spawnedAdBlockEnabled != prefs.adBlockEnabled }) {
+                    restartBloodSessionsForAdBlock(cur)
+                } else if (cur.engine == EngineMode.WEBVIEW && !cur.isNewTab) {
+                    webViews[cur.id]?.reload()
+                }
                 renderActiveTabUi()
             },
             onBurnAll = { confirmBurnSession() }
@@ -2399,8 +2440,11 @@ class MainActivity : AppCompatActivity() {
         bar.visibility = if (running) View.VISIBLE else View.GONE
         if (running) {
             val port = mcpServer?.boundPort ?: prefs.mcpPort
-            val suffix = if (sessions > 0) " ($sessions session${if (sessions == 1) "" else "s"})" else ""
-            mcpBannerText?.text = "Agent connected · 127.0.0.1:$port/mcp$suffix"
+            mcpBannerText?.text = if (sessions > 0) {
+                "Agent connected · 127.0.0.1:$port/mcp ($sessions session${if (sessions == 1) "" else "s"})"
+            } else {
+                "MCP listening · 127.0.0.1:$port/mcp"
+            }
         }
     }
 
@@ -2446,6 +2490,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        private fun recreateBloodSession(tab: BrowserTab): BloodEngineSession {
+            return onUiBlocking {
+                bloodSessions.remove(tab.id)?.close()
+                getOrCreateBloodSession(tab)
+            }
+        }
+
         override fun listTabs(): List<McpTabInfo> = onUiBlocking {
             tabs.filter { !it.isPrivate }.map { toInfo(it) }
         }
@@ -2479,14 +2530,51 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun gotoUrl(url: String): McpToolResponse {
-            val (tab, session) = requireVisibleBloodSession()
+            if (!NativeBlood.loaded) {
+                return McpToolResponse(
+                    "Blood native engine unavailable: ${NativeBlood.loadError ?: "arm64-v8a required"}",
+                    isError = true
+                )
+            }
+            var (tab, session) = requireVisibleBloodSession()
                 ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
-            val res = runBlocking(Dispatchers.IO) { session.gotoRender(url) }
+            onUiBlocking {
+                navJob?.cancel()
+                scrollRenderJob?.cancel()
+                tab.url = url
+                tab.currentPageHost = AdBlocker.extractHost(url).orEmpty()
+                setLoading(tab, true, 30)
+            }
+            var res = runBlocking(Dispatchers.IO) { session.gotoRender(url, "load") }
+            if (!res.meta.ok && (res.meta.errorKind == "crashed" || res.meta.errorKind == "unavailable")) {
+                session = recreateBloodSession(tab)
+                res = runBlocking(Dispatchers.IO) { session.gotoRender(url, "load") }
+            } else if (!res.meta.ok && res.meta.errorKind == "timeout") {
+                res = runBlocking(Dispatchers.IO) { session.gotoRender(url, "domready") }
+            }
             onUiBlocking { applyBloodRenderResult(tab, session, res, url, recordHistory = true) }
-            return if (res.meta.ok) {
-                McpToolResponse("Loaded ${res.meta.title.ifBlank { res.meta.url }} (${res.meta.url})")
-            } else {
-                McpToolResponse(res.meta.error.ifBlank { "Navigation failed" }, isError = true)
+            return when {
+                res.meta.ok && res.meta.status in 400..599 -> {
+                    McpToolResponse(
+                        "HTTP ${res.meta.status} loading ${res.meta.url.ifBlank { url }}",
+                        isError = true
+                    )
+                }
+                res.meta.ok -> {
+                    McpToolResponse("Loaded ${res.meta.title.ifBlank { res.meta.url }} (${res.meta.url})")
+                }
+                else -> {
+                    val stderrTail = session.getLastStderr().takeLast(240).trim()
+                    val details = buildString {
+                        append("Navigation failed for $url")
+                        if (res.meta.errorKind.isNotBlank()) append(" [${res.meta.errorKind}]")
+                        if (res.meta.status > 0) append(" HTTP ${res.meta.status}")
+                        append(": ")
+                        append(res.meta.error.ifBlank { "unknown error" })
+                        if (stderrTail.isNotBlank()) append(" | stderr: $stderrTail")
+                    }
+                    McpToolResponse(details, isError = true)
+                }
             }
         }
 
@@ -2495,7 +2583,8 @@ class MainActivity : AppCompatActivity() {
                 ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
             val res = runBlocking(Dispatchers.IO) { session.backRender() }
             onUiBlocking { applyBloodRenderResult(tab, session, res, res.meta.url, recordHistory = false) }
-            return McpToolResponse("Back to ${res.meta.url}")
+            return if (res.meta.ok) McpToolResponse("Back to ${res.meta.url}")
+            else McpToolResponse(res.meta.error.ifBlank { "Back navigation failed" }, isError = true)
         }
 
         override fun forward(): McpToolResponse {
@@ -2503,7 +2592,8 @@ class MainActivity : AppCompatActivity() {
                 ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
             val res = runBlocking(Dispatchers.IO) { session.forwardRender() }
             onUiBlocking { applyBloodRenderResult(tab, session, res, res.meta.url, recordHistory = false) }
-            return McpToolResponse("Forward to ${res.meta.url}")
+            return if (res.meta.ok) McpToolResponse("Forward to ${res.meta.url}")
+            else McpToolResponse(res.meta.error.ifBlank { "Forward navigation failed" }, isError = true)
         }
 
         override fun markdown(mainOnly: Boolean, offset: Int, limit: Int): McpToolResponse {
@@ -2548,6 +2638,9 @@ class MainActivity : AppCompatActivity() {
                 session.tapRender(x, y)
             }
             onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = false) }
+            if (!res.meta.ok) {
+                return McpToolResponse(res.meta.error.ifBlank { "Click failed" }, isError = true)
+            }
             val focus = if (res.meta.focusedEditable) " · focused <${res.meta.focusedTag}>" else ""
             return McpToolResponse("Clicked ($x, $y) · ${res.meta.url}$focus")
         }
@@ -2577,7 +2670,11 @@ class MainActivity : AppCompatActivity() {
                 ?: return McpToolResponse("No non-private Blood tab available.", isError = true)
             val res = runBlocking(Dispatchers.IO) { session.pressRender(key) }
             onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = key.equals("Enter", true)) }
-            return McpToolResponse("Pressed $key · ${res.meta.url}")
+            return if (res.meta.ok) {
+                McpToolResponse("Pressed $key · ${res.meta.url}")
+            } else {
+                McpToolResponse(res.meta.error.ifBlank { "Key press failed" }, isError = true)
+            }
         }
 
         override fun scroll(dx: Float, dy: Float): McpToolResponse {
@@ -2588,7 +2685,11 @@ class MainActivity : AppCompatActivity() {
                 session.render(moved.scrollX, moved.scrollY)
             }
             onUiBlocking { applyBloodRenderResult(tab, session, res, tab.url, recordHistory = false) }
-            return McpToolResponse("Scrolled to (${res.meta.scrollX.toInt()}, ${res.meta.scrollY.toInt()})")
+            return if (res.meta.ok) {
+                McpToolResponse("Scrolled to (${res.meta.scrollX.toInt()}, ${res.meta.scrollY.toInt()})")
+            } else {
+                McpToolResponse(res.meta.error.ifBlank { "Scroll failed" }, isError = true)
+            }
         }
 
         override fun screenshot(): McpToolResponse {
@@ -2601,7 +2702,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         override fun focusedInfo(): Pair<String, String> {
-            val (_, session) = requireVisibleBloodSession() ?: return "" to ""
+            val session = onUiBlocking {
+                val tab = currentTab()
+                if (tab.isPrivate) null else bloodSessions[tab.id]
+            } ?: return "" to ""
+            if (!session.isAlive()) return "" to ""
             val meta = runBlocking(Dispatchers.IO) { session.metadata() }
             return meta.focusedTag to meta.focusedType
         }

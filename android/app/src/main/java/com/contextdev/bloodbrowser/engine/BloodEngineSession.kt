@@ -82,7 +82,9 @@ class BloodEngineSession(
     private var scale: Float
 ) {
     companion object {
-        private val cachedBlockHosts: JSONArray get() = JSONArray(AdBlocker.allBlockedHosts())
+        // Keep Blood worker argv[1] compact (<5 KB JSON) to avoid Linux MAX_ARG_STRLEN / E2BIG
+        // and keep Blood's linear host_in_list() scan fast. WebView uses the full HashSet.
+        private val cachedBlockHosts: JSONArray get() = JSONArray(AdBlocker.bloodCoreBlockedHosts())
     }
 
     private val lock = Any()
@@ -94,8 +96,11 @@ class BloodEngineSession(
     @Volatile private var stderrThread: Thread? = null
     @Volatile var lastDnsServers: List<String> = emptyList()
         private set
+    @Volatile var spawnedAdBlockEnabled: Boolean = prefs.adBlockEnabled
+        private set
 
     val isAvailable: Boolean get() = NativeBlood.loaded
+    fun isAlive(): Boolean = process?.isAlive == true
 
     suspend fun prewarm() = withContext(Dispatchers.IO) {
         if (isAvailable) ensureProcess()
@@ -149,6 +154,8 @@ class BloodEngineSession(
                 "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Mobile Safari/537.36 blood-browser/0.1"
             }
         }
+        val adBlockOn = prefs.adBlockEnabled
+        spawnedAdBlockEnabled = adBlockOn
         val cfg = JSONObject().apply {
             put("width", viewportW.toDouble())
             put("height", viewportH.toDouble())
@@ -173,7 +180,7 @@ class BloodEngineSession(
             put("proxy_url", prefs.proxyUrl)
             put("insecure", prefs.allowInsecureTls)
             put("dnt", prefs.doNotTrack)
-            if (prefs.adBlockEnabled) {
+            if (adBlockOn) {
                 put("block_hosts", cachedBlockHosts)
             }
         }

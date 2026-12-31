@@ -54,7 +54,8 @@ data class BrowserTab(
     var progress: Int = 0,
     var isLoading: Boolean = false,
     var blockedCount: Int = 0,
-    var thumbnailPath: String? = null
+    var thumbnailPath: String? = null,
+    @Volatile var currentPageHost: String = ""
 ) {
     val isNewTab: Boolean get() = url.isBlank() || url == "blood://newtab"
 }

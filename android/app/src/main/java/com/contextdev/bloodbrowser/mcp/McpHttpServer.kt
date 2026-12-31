@@ -99,7 +99,7 @@ class McpHttpServer(
                 while (running.get()) {
                     try {
                         val client = sock.accept()
-                        client.soTimeout = 30_000
+                        client.soTimeout = 60_000
                         workers?.execute { handleClient(client) }
                     } catch (_: SocketException) {
                         break
