@@ -1,0 +1,64 @@
+name: Publish Debug APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+      run_id:
+        description: "Successful android-apk.yml workflow run ID"
+        required: true
+        default: "52907925585"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish APK to GitHub Release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download compiled arm64-v8a Debug APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release-assets
+          gh run download "${{ inputs.run_id }}" \
+            -n crimson-browser-arm64-debug \
+            -D release-assets
+          ls -lh release-assets/
+
+      - name: Create or update GitHub Release with Debug APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: "Crimson Browser ${{ inputs.tag }} (arm64-v8a Debug APK)"
+          target_commitish: main
+          body: |
+            ## Crimson Browser ${{ inputs.tag }} — Debug Build (`arm64-v8a`)
+
+            Published from verified GitHub Actions run [`${{ inputs.run_id }}`](https://github.com/${{ github.repository }}/actions/runs/${{ inputs.run_id }}) with the compiled native `lib/arm64-v8a/libblood_browser.so` worker bundled inside.
+
+            ### Install
+            1. Download **`crimson-browser-arm64-debug.apk`** below.
+            2. Enable **Install from unknown sources** on your Android 9+ (`arm64-v8a`) phone or tablet and install.
+
+            ### Highlights
+            - Dual-engine browsing (compiled native engine + hardened System WebView toggle per tab)
+            - Phone & tablet Material 3 UI with edge-to-edge inset safety, 61 distinct SVG icons, balanced 6×3 menu, and recent sites omnibox
+            - Direct inline IME typing & viewport-relative tap/scroll fixes (no accidental pull-to-refresh)
+            - Isolated private tabs (no global cookie kill, zero download leaks) & per-tab/per-site settings
+            - Built-in + `.zip` `manifest.json` extensions with permission prompt, URL glob matching & DevTools Inspect Element
+            - Reader Mode (4 palettes, TTS, offline `.md`, translate), Downloads progress/pause/retry, Bookmark folders, AES-256-GCM sync core & hardware keyboard shortcuts
+            - Loopback-only Streamable HTTP MCP server (`127.0.0.1:9222/mcp`, off by default, bearer token, Origin block, confirmation prompts, `Agent connected · STOP` banner)
+
+            > **Safety note:** The bundled Blood engine is pre-alpha and unaudited. Switch to the **WV (WebView)** pill for sensitive banking or login sessions.
+
+            Created & maintained by **[@nandandas2407-web](https://github.com/nandandas2407-web)**.
+          files: |
+            release-assets/crimson-browser-arm64-debug.apk
