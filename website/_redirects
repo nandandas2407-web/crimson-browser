@@ -2,3 +2,4 @@
 /github  https://github.com/nandandas2407-web/crimson-browser  302
 /releases  https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0  302
 /review  https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml  302
+/.well-known/security.txt  /security.txt  200

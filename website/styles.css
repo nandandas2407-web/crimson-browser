@@ -1740,7 +1740,7 @@ dialog#lightbox::backdrop {
   font-weight: 600;
 }
 
-.dl-count-badge {
+.dl-count-badge:not([hidden]) {
   display: inline-block;
   margin-left: 0.35rem;
   padding: 0.14rem 0.56rem;
