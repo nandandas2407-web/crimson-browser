@@ -151,7 +151,11 @@ object PrivacySheet {
         }
 
         toggleRow("HTTPS-First Mode", "Auto-upgrade http:// connections to HTTPS", prefs.httpsOnly) { prefs.httpsOnly = it }
-        toggleRow("Ad & Tracker Blocker", "Blocks ads, analytics, and miners in both engines", prefs.adBlockEnabled) { prefs.adBlockEnabled = it }
+        toggleRow(
+            "Ad & Tracker Blocker (uBlock)",
+            "${com.contextdev.bloodbrowser.engine.AdBlocker.totalRuleCount()} rules from gorhill/uBlock + cosmetic hiding",
+            prefs.adBlockEnabled
+        ) { prefs.adBlockEnabled = it }
         toggleRow("Safe Browsing Guard", "Warns on phishing, punycode, and risky downloads", prefs.safeBrowsingEnabled) { prefs.safeBrowsingEnabled = it }
         toggleRow("Block 3rd-Party Cookies", "Prevents cross-site tracking cookies", prefs.blockThirdPartyCookies) { prefs.blockThirdPartyCookies = it }
         toggleRow("Screenshot Block (FLAG_SECURE)", "Hides private tabs from screenshots & recents", prefs.blockPrivateScreenshots) { prefs.blockPrivateScreenshots = it }

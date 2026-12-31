@@ -19,7 +19,8 @@ object DownloadsSheet {
         context: Context,
         db: BrowserDb,
         onRetry: ((DownloadEntry) -> Unit)? = null,
-        onTogglePause: ((DownloadEntry) -> Unit)? = null
+        onTogglePause: ((DownloadEntry) -> Unit)? = null,
+        onGrabMedia: (() -> Unit)? = null
     ) {
         val dlg = BottomSheetDialog(context)
         val root = LinearLayout(context).apply {
@@ -27,7 +28,19 @@ object DownloadsSheet {
             setBackgroundColor(ContextCompat.getColor(context, R.color.surface_bg))
             setPadding(0, BrowserUiKit.dp(context, 8), 0, BrowserUiKit.dp(context, 20))
         }
-        root.addView(BrowserUiKit.header(context, "Downloads", "Private tab downloads are never saved here"))
+        root.addView(BrowserUiKit.header(context, "Downloads", "Videos, files & media · Private downloads stay hidden"))
+
+        if (onGrabMedia != null) {
+            val topActions = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(BrowserUiKit.dp(context, 16), 0, BrowserUiKit.dp(context, 16), BrowserUiKit.dp(context, 8))
+            }
+            topActions.addView(BrowserUiKit.actionChip(context, "Grab video / media on this page") {
+                dlg.dismiss()
+                onGrabMedia()
+            })
+            root.addView(topActions)
+        }
 
         val listHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

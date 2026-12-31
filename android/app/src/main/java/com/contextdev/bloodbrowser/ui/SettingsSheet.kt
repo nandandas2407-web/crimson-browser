@@ -280,7 +280,13 @@ object SettingsSheet {
         list.addView(zoomCard)
 
         section("Privacy & Security")
-        toggle(R.drawable.ic_shield, "#EF4444", "Ad & tracker blocker", "Blocks ad & analytics domains in both engines", prefs.adBlockEnabled) { prefs.adBlockEnabled = it }
+        toggle(
+            R.drawable.ic_shield,
+            "#EF4444",
+            "Ad & tracker blocker (uBlock)",
+            "${com.contextdev.bloodbrowser.engine.AdBlocker.totalRuleCount()} rules · ${com.contextdev.bloodbrowser.engine.AdBlocker.exceptionCount()} exceptions (gorhill/uBlock)",
+            prefs.adBlockEnabled
+        ) { prefs.adBlockEnabled = it }
         toggle(R.drawable.ic_https_lock, "#10B981", "HTTPS-only mode", "Upgrades http:// links to https:// automatically", prefs.httpsOnly) { prefs.httpsOnly = it }
         toggle(R.drawable.ic_safe_browse, "#14B8A6", "Safe Browsing guard", "Warns on phishing, punycode & risky downloads", prefs.safeBrowsingEnabled) { prefs.safeBrowsingEnabled = it }
         toggle(R.drawable.ic_external_link, "#0EA5E9", "Confirm external apps", "Ask before opening tel:, mailto:, or intent://", prefs.confirmExternalLinks) { prefs.confirmExternalLinks = it }
@@ -290,7 +296,26 @@ object SettingsSheet {
         toggle(R.drawable.ic_eye_off, "#A855F7", "Block private screenshots", "Enables FLAG_SECURE for incognito tabs", prefs.blockPrivateScreenshots) { prefs.blockPrivateScreenshots = it }
         toggle(R.drawable.ic_data_saver, "#22C55E", "Data saver", "Signals reduced data usage to Blood engine", prefs.saveData) { prefs.saveData = it }
         toggle(R.drawable.ic_https_lock, "#0EA5E9", "Password manager autofill", "Use Android Credential Manager to save & fill logins", prefs.passwordAutofillEnabled) { prefs.passwordAutofillEnabled = it }
-        toggle(R.drawable.ic_refresh, "#10B981", "Auto-update ad-block lists", "Refreshes extra filter lists in the background", prefs.adBlockAutoUpdate) { prefs.adBlockAutoUpdate = it }
+        toggle(R.drawable.ic_refresh, "#10B981", "Auto-update uBlock filters", "Refreshes gorhill/uBlock uAssetsCDN lists daily", prefs.adBlockAutoUpdate) { prefs.adBlockAutoUpdate = it }
+        picker(R.drawable.ic_shield, "#EF4444", "Update uBlock filters now", "${com.contextdev.bloodbrowser.engine.AdBlocker.totalRuleCount()} rules") { v ->
+            v.text = "Updating…"
+            Thread {
+                val count = com.contextdev.bloodbrowser.engine.AdBlocker.updateRemoteList(context)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (count > 0) {
+                        prefs.adBlockLastUpdatedMs = System.currentTimeMillis()
+                        prefs.adBlockRemoteCount = count
+                    }
+                    v.text = "${com.contextdev.bloodbrowser.engine.AdBlocker.totalRuleCount()} rules"
+                    android.widget.Toast.makeText(
+                        context,
+                        if (count > 0) "uBlock lists updated (${com.contextdev.bloodbrowser.engine.AdBlocker.totalRuleCount()} total rules)"
+                        else "Using bundled offline uBlock lists",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }.start()
+        }
 
         section("AI Agent (MCP Server)")
         toggle(

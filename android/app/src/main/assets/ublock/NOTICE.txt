@@ -1,0 +1,5 @@
+Filter lists bundled from gorhill/uBlock (uBlock Origin / uAssets) and Peter Lowe's Ad & tracking list.
+Upstream repositories:
+- https://github.com/gorhill/uBlock
+- https://github.com/uBlockOrigin/uAssets (GPL-3.0)
+- https://pgl.yoyo.org/adservers/

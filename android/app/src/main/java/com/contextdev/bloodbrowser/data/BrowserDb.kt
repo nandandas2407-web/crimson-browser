@@ -307,6 +307,15 @@ class BrowserDb(context: Context) :
         return list
     }
 
+    fun updateDownloadStatus(id: Long, status: String, sizeBytes: Long? = null, filePath: String? = null) {
+        val cv = ContentValues().apply {
+            put("status", status)
+            if (sizeBytes != null && sizeBytes >= 0) put("size_bytes", sizeBytes)
+            if (!filePath.isNullOrBlank()) put("file_path", filePath)
+        }
+        writableDatabase.update("downloads", cv, "id=?", arrayOf(id.toString()))
+    }
+
     fun removeDownload(id: Long) {
         writableDatabase.delete("downloads", "id=?", arrayOf(id.toString()))
     }

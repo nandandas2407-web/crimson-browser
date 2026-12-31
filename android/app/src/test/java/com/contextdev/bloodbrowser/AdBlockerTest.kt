@@ -82,6 +82,6 @@ class AdBlockerTest {
     fun cosmeticHideCssIncludesCommonAdContainers() {
         assertTrue(AdBlocker.cosmeticHideCss.contains("ins.adsbygoogle"))
         assertTrue(AdBlocker.cosmeticHideCss.contains("div-gpt-ad"))
-        assertTrue(AdBlocker.cosmeticHideJs.contains("crimson-cosmetic-adblock"))
+        assertTrue(AdBlocker.cosmeticHideJs.contains("crimson-ublock-cosmetic"))
     }
 }

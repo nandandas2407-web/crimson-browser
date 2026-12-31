@@ -1005,8 +1005,63 @@ class MainActivity : AppCompatActivity() {
                         hideFullscreenView()
                     }
                 }
+                addJavascriptInterface(object {
+                    @android.webkit.JavascriptInterface
+                    fun saveDataUrl(dataUrl: String, fileName: String, mimeType: String) {
+                        runOnUiThread {
+                            saveDataUrlDownload(dataUrl, fileName, mimeType, tab.isPrivate)
+                        }
+                    }
+
+                    @android.webkit.JavascriptInterface
+                    fun onError(msg: String) {
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "Blob download failed: $msg", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }, "CrimsonDownloadBridge")
+                setOnLongClickListener { v ->
+                    val wv = v as? WebView ?: return@setOnLongClickListener false
+                    val hit = wv.hitTestResult
+                    val extra = hit.extra?.trim().orEmpty()
+                    if (extra.isBlank()) return@setOnLongClickListener false
+                    val canDownload = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                        hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE
+                    if (!canDownload) return@setOnLongClickListener false
+                    val items = arrayOf("Download / Save", "Open in new tab", "Copy link")
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle(extra.take(64))
+                        .setItems(items) { _, which ->
+                            when (which) {
+                                0 -> enqueueSystemDownload(
+                                    url = extra,
+                                    userAgent = wv.settings.userAgentString.orEmpty(),
+                                    disposition = "",
+                                    mimeType = com.contextdev.bloodbrowser.data.DownloadHelper.guessMimeType(extra, null),
+                                    length = 0L,
+                                    referer = tab.url
+                                )
+                                1 -> createTab(extra, isPrivate = tab.isPrivate, select = true, engine = tab.engine)
+                                2 -> {
+                                    val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("URL", extra))
+                                    Toast.makeText(this@MainActivity, "Link copied", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        .show()
+                    true
+                }
                 setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
-                    enqueueSystemDownload(url, userAgent, contentDisposition, mimeType, contentLength)
+                    enqueueSystemDownload(
+                        url = url,
+                        userAgent = userAgent,
+                        disposition = contentDisposition,
+                        mimeType = mimeType,
+                        length = contentLength,
+                        referer = tab.url
+                    )
                 }
             }
         }
@@ -1104,6 +1159,19 @@ class MainActivity : AppCompatActivity() {
         tab.lastVisited = System.currentTimeMillis()
         renderActiveTabUi()
         if (tab.engine == EngineMode.BLOOD) {
+            if (com.contextdev.bloodbrowser.data.DownloadHelper.isDownloadableUrl(url) &&
+                !url.endsWith(".html", ignoreCase = true)
+            ) {
+                enqueueSystemDownload(
+                    url = url,
+                    userAgent = prefs.customUserAgent,
+                    disposition = "",
+                    mimeType = com.contextdev.bloodbrowser.data.DownloadHelper.guessMimeType(url, null),
+                    length = 0L,
+                    referer = tab.url.takeIf { it.startsWith("http") }
+                )
+                return
+            }
             if (!NativeBlood.loaded) {
                 // Gracefully explain and fall back to WebView if native lib missing (e.g. x86 emulator)
                 Toast.makeText(this, "Blood native arm64 lib unavailable; switching tab to WebView", Toast.LENGTH_LONG).show()
@@ -1140,6 +1208,20 @@ class MainActivity : AppCompatActivity() {
         recordHistory: Boolean
     ) {
         val meta = frame.meta
+        if (meta.ok && meta.status in 200..299 &&
+            com.contextdev.bloodbrowser.data.DownloadHelper.isDownloadableMime(meta.contentType)
+        ) {
+            setLoading(tab, false, 100)
+            enqueueSystemDownload(
+                url = meta.url.ifBlank { fallbackUrl },
+                userAgent = prefs.customUserAgent,
+                disposition = "",
+                mimeType = meta.contentType,
+                length = 0L,
+                referer = tab.url.takeIf { it.startsWith("http") }
+            )
+            return
+        }
         if (meta.ok && meta.status in 400..599) {
             updateTabFromBlood(tab, meta.url, meta.title, meta.canBack, meta.canForward)
             showErrorPage(
@@ -1569,8 +1651,16 @@ class MainActivity : AppCompatActivity() {
                         this,
                         db,
                         onRetry = { entry ->
-                            enqueueSystemDownload(entry.url, prefs.customUserAgent, "", entry.mimeType, entry.sizeBytes)
-                        }
+                            enqueueSystemDownload(
+                                url = entry.url,
+                                userAgent = prefs.customUserAgent,
+                                disposition = "",
+                                mimeType = entry.mimeType,
+                                length = entry.sizeBytes,
+                                referer = currentTab().url.takeIf { it.startsWith("http") }
+                            )
+                        },
+                        onGrabMedia = { showPageMediaDownloader() }
                     )
                 },
                 onSiteSettings = { showSiteSettingsDialog() },
@@ -2051,48 +2141,312 @@ class MainActivity : AppCompatActivity() {
         ShareUtil.shareFile(this, f, "image/png")
     }
 
+    private fun saveDataUrlDownload(dataUrl: String, suggestedName: String, mimeHint: String, isPrivate: Boolean) {
+        val decoded = com.contextdev.bloodbrowser.data.DownloadHelper.decodeDataUrl(dataUrl)
+        if (decoded == null) {
+            Toast.makeText(this, "Could not decode data download", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val (mime, bytes) = decoded
+        val finalMime = if (mimeHint.isNotBlank() && mimeHint != "application/octet-stream") mimeHint else mime
+        val name = com.contextdev.bloodbrowser.data.DownloadHelper.resolveFileName(
+            url = "https://local/$suggestedName",
+            disposition = "attachment; filename=\"$suggestedName\"",
+            mimeType = finalMime
+        )
+        lifecycleScope.launch(Dispatchers.IO) {
+            val saved = com.contextdev.bloodbrowser.data.DownloadHelper.saveBytesToDownloads(
+                this@MainActivity, bytes, name, finalMime
+            )
+            runOnUiThread {
+                if (saved != null) {
+                    if (!isPrivate) {
+                        db.addDownload(
+                            DownloadEntry(
+                                fileName = name,
+                                url = "",
+                                filePath = saved.absolutePath,
+                                mimeType = finalMime,
+                                sizeBytes = bytes.size.toLong(),
+                                status = "Completed"
+                            )
+                        )
+                    }
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (isPrivate) "Saved privately" else "Saved $name",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(this@MainActivity, "Failed to save $name", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     private fun enqueueSystemDownload(
         url: String,
         userAgent: String,
         disposition: String,
         mimeType: String,
-        length: Long
+        length: Long,
+        referer: String? = null
     ) {
-        val isPrivate = currentTab().isPrivate
+        val tab = currentTab()
+        val isPrivate = tab.isPrivate
+        val trimmed = url.trim()
+        if (trimmed.isBlank()) return
+
+        val finalMime = com.contextdev.bloodbrowser.data.DownloadHelper.guessMimeType(trimmed, mimeType)
+        val name = com.contextdev.bloodbrowser.data.DownloadHelper.resolveFileName(trimmed, disposition, finalMime)
+
+        // 1. Handle data: URIs directly
+        if (trimmed.startsWith("data:", ignoreCase = true)) {
+            saveDataUrlDownload(trimmed, name, finalMime, isPrivate)
+            return
+        }
+
+        // 2. Handle blob: URIs via WebView JS bridge
+        if (trimmed.startsWith("blob:", ignoreCase = true)) {
+            val wv = webViews[tab.id]
+            if (wv != null) {
+                wv.evaluateJavascript(
+                    com.contextdev.bloodbrowser.data.DownloadHelper.buildBlobDownloadJs(trimmed, name, finalMime),
+                    null
+                )
+                Toast.makeText(this, "Preparing blob download…", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Blob download requires WebView tab", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+
+        val ua = userAgent.ifBlank { prefs.customUserAgent.ifBlank { "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36" } }
+        val ref = referer?.takeIf { it.startsWith("http") }
+        val cookie = try {
+            android.webkit.CookieManager.getInstance().getCookie(trimmed)
+        } catch (_: Throwable) {
+            null
+        }
+        val expectedPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath + "/$name"
+        val rowId = if (!isPrivate) {
+            db.addDownload(
+                DownloadEntry(
+                    fileName = name,
+                    url = trimmed,
+                    filePath = expectedPath,
+                    mimeType = finalMime,
+                    sizeBytes = length.coerceAtLeast(0),
+                    status = "Downloading 0%"
+                )
+            )
+        } else -1L
+
+        val canHideNotification = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, "android.permission.DOWNLOAD_WITHOUT_NOTIFICATION"
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
         try {
-            val name = URLUtil.guessFileName(url, disposition, mimeType)
-            val req = DownloadManager.Request(Uri.parse(url)).apply {
-                setMimeType(mimeType)
-                addRequestHeader("User-Agent", userAgent)
+            val req = DownloadManager.Request(Uri.parse(trimmed)).apply {
+                setMimeType(finalMime)
+                addRequestHeader("User-Agent", ua)
+                if (!ref.isNullOrBlank()) addRequestHeader("Referer", ref)
+                if (!cookie.isNullOrBlank()) addRequestHeader("Cookie", cookie)
                 setTitle(if (isPrivate) "Private download" else name)
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(true)
                 setNotificationVisibility(
-                    if (isPrivate) DownloadManager.Request.VISIBILITY_HIDDEN
+                    if (isPrivate && canHideNotification) DownloadManager.Request.VISIBILITY_HIDDEN
                     else DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
                 )
                 setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
             }
             val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(req)
-            // Never leak private tab downloads into the persistent Downloads list.
-            if (!isPrivate) {
-                db.addDownload(
-                    DownloadEntry(
-                        fileName = name,
-                        url = url,
-                        filePath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath + "/$name",
-                        mimeType = mimeType,
-                        sizeBytes = length.coerceAtLeast(0),
-                        status = "Downloading 0%"
-                    )
-                )
-            }
+            val dmId = dm.enqueue(req)
             Toast.makeText(
                 this,
                 if (isPrivate) "Downloading privately" else "Downloading $name",
                 Toast.LENGTH_SHORT
             ).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Download failed: ${e.message}", Toast.LENGTH_SHORT).show()
+            if (rowId > 0L) trackDownloadManagerProgress(dm, dmId, rowId, name)
+        } catch (_: Exception) {
+            // Fallback to direct HTTP streaming (MediaStore.Downloads on Android 10+)
+            startStreamingDownloadFallback(trimmed, name, finalMime, ua, ref, cookie, isPrivate, rowId)
+        }
+    }
+
+    private fun trackDownloadManagerProgress(dm: DownloadManager, dmId: Long, rowId: Long, name: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            var attempts = 0
+            while (attempts < 180) {
+                kotlinx.coroutines.delay(1000)
+                attempts++
+                try {
+                    val q = DownloadManager.Query().setFilterById(dmId)
+                    dm.query(q)?.use { c ->
+                        if (!c.moveToFirst()) return@launch
+                        val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                        val soFar = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                        val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                        val pct = if (total > 0) ((soFar * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        when (status) {
+                            DownloadManager.STATUS_SUCCESSFUL -> {
+                                val size = if (total > 0) total else soFar
+                                db.updateDownloadStatus(rowId, "Completed", sizeBytes = size)
+                                runOnUiThread {
+                                    Toast.makeText(this@MainActivity, "Downloaded $name", Toast.LENGTH_SHORT).show()
+                                }
+                                return@launch
+                            }
+                            DownloadManager.STATUS_FAILED -> {
+                                db.updateDownloadStatus(rowId, "Failed")
+                                return@launch
+                            }
+                            DownloadManager.STATUS_PAUSED -> {
+                                db.updateDownloadStatus(rowId, "Paused $pct%", sizeBytes = if (total > 0) total else null)
+                            }
+                            else -> {
+                                db.updateDownloadStatus(rowId, "Downloading $pct%", sizeBytes = if (total > 0) total else null)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    return@launch
+                }
+            }
+        }
+    }
+
+    private fun startStreamingDownloadFallback(
+        url: String,
+        name: String,
+        mime: String,
+        ua: String,
+        ref: String?,
+        cookie: String?,
+        isPrivate: Boolean,
+        rowId: Long
+    ) {
+        Toast.makeText(
+            this,
+            if (isPrivate) "Downloading privately (direct)…" else "Downloading $name (direct)…",
+            Toast.LENGTH_SHORT
+        ).show()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val res = com.contextdev.bloodbrowser.data.DownloadHelper.streamToDownloads(
+                context = this@MainActivity,
+                url = url,
+                fileName = name,
+                mimeType = mime,
+                userAgent = ua,
+                referer = ref,
+                cookie = cookie
+            ) { pct, _, total ->
+                if (rowId > 0L) db.updateDownloadStatus(rowId, "Downloading $pct%", sizeBytes = total)
+            }
+            runOnUiThread {
+                res.onSuccess { file ->
+                    if (rowId > 0L) db.updateDownloadStatus(rowId, "Completed", sizeBytes = file.length(), filePath = file.absolutePath)
+                    Toast.makeText(this@MainActivity, if (isPrivate) "Saved privately" else "Downloaded $name", Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    if (rowId > 0L) db.updateDownloadStatus(rowId, "Failed: ${err.message?.take(40) ?: "error"}")
+                    Toast.makeText(this@MainActivity, "Download failed: ${err.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showPageMediaDownloader() {
+        val tab = currentTab()
+        if (tab.isNewTab) {
+            Toast.makeText(this, "Open a page with videos or media first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val showResults: (String) -> Unit = { rawJson ->
+            val items = mutableListOf<Pair<String, String>>()
+            try {
+                val arr = org.json.JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val u = o.optString("url", "").trim()
+                    val k = o.optString("kind", "media")
+                    if (u.startsWith("http") || u.startsWith("blob:") || u.startsWith("data:")) {
+                        items.add(k to u)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            if (items.isEmpty()) {
+                Toast.makeText(
+                    this,
+                    "No direct video/audio file found on this page (DRM/encrypted streams cannot be saved directly).",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                val labels = items.map { (k, u) -> "[${k.uppercase()}] ${u.substringAfterLast('/').substringBefore('?').ifBlank { u }.take(56)}" }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Download media (${items.size})")
+                    .setItems(labels) { _, idx ->
+                        val (_, mediaUrl) = items[idx]
+                        enqueueSystemDownload(
+                            url = mediaUrl,
+                            userAgent = prefs.customUserAgent,
+                            disposition = "",
+                            mimeType = com.contextdev.bloodbrowser.data.DownloadHelper.guessMimeType(mediaUrl, null),
+                            length = 0L,
+                            referer = tab.url
+                        )
+                    }
+                    .setNegativeButton("Close", null)
+                    .show()
+            }
+        }
+
+        if (tab.engine == EngineMode.WEBVIEW) {
+            val wv = webViews[tab.id]
+            if (wv == null) {
+                Toast.makeText(this, "Page not loaded yet", Toast.LENGTH_SHORT).show()
+                return
+            }
+            wv.evaluateJavascript(com.contextdev.bloodbrowser.data.DownloadHelper.EXTRACT_MEDIA_JS) { raw ->
+                val unwrapped = try {
+                    org.json.JSONTokener(raw ?: "[]").nextValue()?.toString() ?: "[]"
+                } catch (_: Exception) {
+                    "[]"
+                }
+                showResults(unwrapped)
+            }
+        } else {
+            val session = bloodSessions[tab.id]
+            if (session == null) {
+                Toast.makeText(this, "Page not loaded yet", Toast.LENGTH_SHORT).show()
+                return
+            }
+            lifecycleScope.launch {
+                val res = session.eval(com.contextdev.bloodbrowser.data.DownloadHelper.EXTRACT_MEDIA_JS)
+                val combined = org.json.JSONArray()
+                val seen = HashSet<String>()
+                runCatching {
+                    val arr = org.json.JSONArray(res.data)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val u = o.optString("url")
+                        if (u.isNotBlank() && seen.add(u)) combined.put(o)
+                    }
+                }
+                val linksMeta = session.links()
+                runCatching {
+                    val linksArr = org.json.JSONArray(linksMeta.data)
+                    for (i in 0 until linksArr.length()) {
+                        val o = linksArr.optJSONObject(i) ?: continue
+                        val u = o.optString("url", o.optString("href", ""))
+                        if (com.contextdev.bloodbrowser.data.DownloadHelper.isDownloadableUrl(u) && seen.add(u)) {
+                            combined.put(org.json.JSONObject().put("url", u).put("kind", "file"))
+                        }
+                    }
+                }
+                showResults(combined.toString())
+            }
         }
     }
 
