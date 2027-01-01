@@ -5,15 +5,16 @@
 ## Primary Links
 
 - [Official Website](https://crimson-browser.netlify.app/): Overview, 55-second launch film, screenshots, dual-engine comparison, MCP setup, and direct APK download.
-- [Direct APK Download (v1.0.0)](https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk): Signed arm64-v8a debug APK (25.0 MB, SHA-256 `5f00fb041c63dec83ecb6cbdb5b1878fb38e571af7e5894b5ad1f6390bd74502`).
+- [Direct APK Download (v1.0.1)](https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk): Signed arm64-v8a debug APK (25.3 MB, SHA-256 `eb13f5ea92ee0b0c9a06dbce790ecde5ca5a6d650192dfc2aa1418bd45bcbd77`).
 - [GitHub Repository](https://github.com/nandandas2407-web/crimson-browser): Complete Android app and native engine source code.
-- [GitHub Releases](https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0): Official releases and checksums.
+- [GitHub Releases](https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.1): Official releases and checksums.
 - [User Reviews & Feedback](https://github.com/nandandas2407-web/crimson-browser/issues/new?template=review.yml): Submit a review or rating.
 
 ## Key Features
 
 - **Dual-Engine Per Tab**: Process-isolated native worker engine paired with a one-tap hardened Android System WebView toggle for DRM video, passkeys, banking, and heavy web apps.
-- **Privacy by Default**: HTTPS-First mode, on-device Safe Browsing guard, shared ad/tracker/cryptominer blocker with per-site toggles, isolated private tabs with optional `FLAG_SECURE`, `allowBackup="false"`, and one-tap Burn button.
+- **Privacy by Default & uBlock Origin**: HTTPS-First mode, on-device Safe Browsing guard, bundled offline `gorhill/uBlock` (`uAssetsCDN`) filter lists (25,000 blocked domains, 5,051 `$3p` domains, 1,687 `@@||` exceptions, 450 EasyList cosmetic CSS selectors) with per-site toggles and live rule updates, isolated private tabs with optional `FLAG_SECURE`, `allowBackup="false"`, and one-tap Burn button.
+- **Video & File Downloads (Both Engines)**: Downloads video, audio, `blob:`, `data:`, and regular files across both Blood and WebView with forwarded `Cookie`/`Referer`/`UA` headers, live progress polling, `MediaStore.Downloads` fallback, long-press save, and a "Grab video / media on this page" action. *(DRM-encrypted adaptive streams cannot be saved directly.)*
 - **Phone & Tablet Native UX**: Movable top/bottom pill omnibox on phones (gesture-bar safe), live horizontal tab strip and side-by-side split panel on tablets (`sw600dp+`), tab groups, tab search, inline field typing, and smooth scrolling.
 - **Reader Mode**: Light, Sepia, Midnight, and OLED Black themes, adjustable text size, reading time, word count, offline article saving, text-to-speech, and translation.
 - **Extensions & Tools**: `.zip` extension support with `manifest.json` and permission prompts, copyable extension builder guide, inspect/extraction tools, Downloads manager with pause/retry/open, bookmark folders with JSON import/export, and encrypted sync.

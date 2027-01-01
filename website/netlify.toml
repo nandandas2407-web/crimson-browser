@@ -3,7 +3,7 @@
 
 [[redirects]]
   from = "/download/crimson-browser.apk"
-  to = "https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+  to = "https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk"
   status = 302
   force = true
 
@@ -14,7 +14,7 @@
 
 [[redirects]]
   from = "/releases"
-  to = "https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0"
+  to = "https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.1"
   status = 302
 
 [[headers]]

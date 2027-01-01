@@ -13,8 +13,8 @@
   </script>
 
   <title>Crimson Browser — Fast, Private Dual-Engine Android Browser</title>
-  <meta name="description" content="Crimson Browser is a fast, privacy-hardened, open-source dual-engine browser for Android phones and tablets. Includes built-in ad &amp; tracker blocking, Reader Mode, ZIP extensions, isolated private tabs, and opt-in local MCP control. Download the v1.0.0 arm64 APK free.">
-  <meta name="keywords" content="Crimson Browser, Android browser, private Android browser, open source Android browser, dual engine browser, tablet browser Android, Android APK download, ad blocker browser Android, reader mode browser, MCP browser Android, privacy browser, HTTPS-First browser, browser with extensions Android, nandandas2407-web">
+  <meta name="description" content="Crimson Browser is a fast, privacy-hardened, open-source dual-engine browser for Android phones and tablets. Includes offline uBlock Origin filter lists (30,000+ rules), video/blob downloads in both engines, Reader Mode, ZIP extensions, isolated private tabs, and opt-in local MCP control. Download the v1.0.1 arm64 APK free.">
+  <meta name="keywords" content="Crimson Browser, Android browser, private Android browser, open source Android browser, dual engine browser, tablet browser Android, Android APK download, ad blocker browser Android, uBlock Origin Android browser, video downloader browser Android, reader mode browser, MCP browser Android, privacy browser, HTTPS-First browser, browser with extensions Android, nandandas2407-web">
   <meta name="author" content="Nandan Das (@nandandas2407-web)">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -42,7 +42,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Crimson Browser">
   <meta property="og:title" content="Crimson Browser — Fast, Private Dual-Engine Android Browser">
-  <meta property="og:description" content="Open-source Android phone and tablet browser with HTTPS-First, tracker blocking, Reader Mode, ZIP extensions, isolated private tabs, and opt-in local MCP control.">
+  <meta property="og:description" content="Open-source Android phone and tablet browser with uBlock Origin (30,000+ rules), video/blob downloads, HTTPS-First, Reader Mode, ZIP extensions, and opt-in local MCP control.">
   <meta property="og:url" content="https://crimson-browser.netlify.app/">
   <meta property="og:image" content="https://crimson-browser.netlify.app/assets/og-image.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -54,7 +54,7 @@
   <!-- Twitter / X Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Crimson Browser — Fast, Private Dual-Engine Android Browser">
-  <meta name="twitter:description" content="Privacy-hardened open-source browser for Android phones &amp; tablets. Download the v1.0.0 APK or star on GitHub.">
+  <meta name="twitter:description" content="Privacy-hardened open-source browser for Android phones &amp; tablets. Download the v1.0.1 APK or star on GitHub.">
   <meta name="twitter:image" content="https://crimson-browser.netlify.app/assets/og-image.jpg">
   <meta name="twitter:image:alt" content="Crimson Browser running on an Android phone and tablet">
 
@@ -95,13 +95,13 @@
         "applicationCategory": "BrowserApplication",
         "applicationSubCategory": "Mobile Web Browser",
         "operatingSystem": "Android 9.0 or higher (API 28–35, arm64-v8a)",
-        "softwareVersion": "1.0.0",
-        "fileSize": "25MB",
+        "softwareVersion": "1.0.1",
+        "fileSize": "25.3MB",
         "license": "https://opensource.org/licenses/MIT",
         "isAccessibleForFree": true,
         "url": "https://crimson-browser.netlify.app/",
-        "downloadUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk",
-        "installUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0",
+        "downloadUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk",
+        "installUrl": "https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.1",
         "codeRepository": "https://github.com/nandandas2407-web/crimson-browser",
         "image": "https://crimson-browser.netlify.app/assets/og-image.jpg",
         "screenshot": [
@@ -112,11 +112,12 @@
           "https://crimson-browser.netlify.app/assets/screens/phone-menu.jpg",
           "https://crimson-browser.netlify.app/assets/screens/phone-404.jpg"
         ],
-        "description": "Privacy-hardened, open-source dual-engine browser for Android phones and tablets featuring HTTPS-First, ad and tracker blocking, Reader Mode with TTS and offline reading, ZIP extensions, isolated private tabs, and opt-in local MCP control.",
+        "description": "Privacy-hardened, open-source dual-engine browser for Android phones and tablets featuring offline uBlock Origin filter lists (30,000+ rules), video and file downloads in both engines, HTTPS-First, Reader Mode with TTS and offline reading, ZIP extensions, isolated private tabs, and opt-in local MCP control.",
         "featureList": [
           "Dual-engine browsing (isolated native worker + hardened System WebView)",
           "HTTPS-First mode and on-device Safe Browsing guard",
-          "Ad, tracker, and cryptominer blocker with per-site toggles",
+          "Offline uBlock Origin filter lists (30,000+ rules) with cosmetic CSS hiding and per-site toggles",
+          "Video, audio, blob, and file downloads in both engines (with Cookie/Referer forwarding)",
           "Isolated private tabs with FLAG_SECURE and one-tap Burn button",
           "Editorial Reader Mode with 4 themes, TTS, offline saving, and translation",
           "ZIP extensions with manifest.json and permission prompts",
@@ -157,7 +158,7 @@
             "name": "Which Android devices can run the APK?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "The v1.0.0 APK targets Android 9.0 and newer (API 28–35) on 64-bit arm64-v8a phones, tablets, and foldables. It is 16 KB page-size ready."
+              "text": "The v1.0.1 APK targets Android 9.0 and newer (API 28–35) on 64-bit arm64-v8a phones, tablets, and foldables. It is 16 KB page-size ready."
             }
           },
           {
@@ -194,10 +195,10 @@
           },
           {
             "@type": "Question",
-            "name": "Why is the v1.0.0 download named debug?",
+            "name": "Why is the v1.0.1 download named debug?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "The v1.0.0 release APK is signed with Android's automated CI debug keystore so you can sideload and test it immediately on arm64-v8a devices without building from source. An unsigned release APK is also produced by GitHub Actions on every build."
+              "text": "The v1.0.1 release APK is signed with Android's automated CI debug keystore so you can sideload and test it immediately on arm64-v8a devices without building from source. An unsigned release APK is also produced by GitHub Actions on every build."
             }
           }
         ]
@@ -243,7 +244,7 @@
         </a>
 
         <a class="btn btn-primary btn-sm header-download"
-           href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+           href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk"
            download="crimson-browser-arm64-debug.apk">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -290,8 +291,8 @@
         <a href="#download">Download APK</a>
         <a href="#faq">FAQ</a>
         <div class="mobile-menu-cta">
-          <a class="btn btn-primary" href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">
-            Download v1.0.0 APK (25 MB)
+          <a class="btn btn-primary" href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">
+            Download v1.0.1 APK (25 MB)
           </a>
           <a class="btn btn-secondary" href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer">
             Star on GitHub
@@ -306,17 +307,17 @@
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <p class="eyebrow">Open-source Android browser · Version 1.0.0</p>
+          <p class="eyebrow">Open-source Android browser · Version 1.0.1</p>
           <h1>A <em>calmer</em>, sharper browser for Android.</h1>
           <p class="hero-lead">
             Built for both phone thumbs and tablet desks. Crimson pairs a lightweight dual-engine
-            design with HTTPS-First privacy, editorial Reader Mode, ZIP extensions, and optional
+            design with offline uBlock Origin filtering (30,000+ rules), video &amp; file downloads, Reader Mode, ZIP extensions, and optional
             local MCP control—with zero ads or telemetry.
           </p>
 
           <div class="hero-actions">
             <a class="btn btn-primary btn-lg"
-               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk"
                download="crimson-browser-arm64-debug.apk">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -464,7 +465,8 @@
               </p>
               <ul class="clean-list">
                 <li>Single-round-trip navigation and rendering pipeline</li>
-                <li>Shared ad, tracker, and cryptominer domain blocker</li>
+                <li>Offline uBlock Origin (30,000+ rules) + cosmetic CSS hiding</li>
+                <li>Video, audio &amp; blob downloads with Cookie/Referer support</li>
                 <li>Built-in error pages (<code>404</code>, <code>5xx</code>, DNS, TLS, timeout)</li>
                 <li>Best for reading, docs, tools, and local MCP inspection</li>
               </ul>
@@ -561,7 +563,7 @@
               executable downloads before you get caught off guard.
             </p>
             <ul class="detail-points">
-              <li><strong>Crimson Shield:</strong> Live tracker and HTTPS-upgrade counts, auto-updating ad-block lists, and per-site JavaScript, ad-block, camera, and location rules.</li>
+              <li><strong>Crimson Shield + uBlock Origin:</strong> Bundled offline <code>gorhill/uBlock</code> filter lists (25,000 blocked domains, 5,051 <code>$3p</code> domains, 1,687 exceptions, 450 EasyList CSS selectors), live counts, in-app updates, and per-site rules.</li>
               <li><strong>True Private Tabs:</strong> Cookies work normally inside a private session without leaking into history or the Downloads list, with optional <code>FLAG_SECURE</code> blocking.</li>
               <li><strong>One-tap Burn:</strong> Close every tab and clear cookies, cache, history, and site storage in a single tap.</li>
             </ul>
@@ -613,7 +615,7 @@
               coding assistant to build your own.
             </p>
             <ul class="detail-points">
-              <li><strong>Downloads &amp; Bookmarks:</strong> Real progress tracking with pause, retry, and open; bookmark folders with JSON import/export; encrypted sync between devices.</li>
+              <li><strong>Video &amp; File Downloads (Both Engines):</strong> Downloads video, audio, <code>blob:</code>, and <code>data:</code> files with forwarded cookies, live progress, <code>MediaStore</code> fallback, long-press save, and &ldquo;Grab video / media on this page&rdquo;. Plus bookmark folders with JSON import/export and encrypted sync.</li>
               <li><strong>Password Autofill:</strong> Works with Android's native password manager instead of inventing a risky vault.</li>
               <li><strong>Helpful 404 &amp; diagnostics:</strong> Clean error pages with Retry, Open in WebView, and expandable diagnostics when a site fails to load.</li>
             </ul>
@@ -823,8 +825,8 @@ curl -X POST http://127.0.0.1:9222/mcp \
                 <td>Closed / telemetry enabled</td>
               </tr>
               <tr>
-                <td>Built-in ad, tracker &amp; miner blocker</td>
-                <td class="col-crimson"><span class="check-yes">On by default</span></td>
+                <td>Offline uBlock Origin (30,000+ rules)</td>
+                <td class="col-crimson"><span class="check-yes">Bundled + updatable</span></td>
                 <td>Limited or requires add-on</td>
               </tr>
               <tr>
@@ -871,10 +873,10 @@ curl -X POST http://127.0.0.1:9222/mcp \
             <img src="assets/logo.svg" alt="" width="44" height="44" class="download-logo">
             <div>
               <p class="section-label">Direct Download</p>
-              <h2 id="download-heading">Crimson Browser v1.0.0</h2>
+              <h2 id="download-heading">Crimson Browser v1.0.1</h2>
               <p class="download-sub">
                 Signed arm64-v8a debug APK built automatically on GitHub Actions.
-                Android 9.0+ (API 28–35) · 25.0 MB · 16 KB page-size ready.
+                Android 9.0+ (API 28–35) · 25.3 MB · 16 KB page-size ready.
                 <span class="dl-count-badge" data-gh-downloads hidden></span>
               </p>
             </div>
@@ -882,7 +884,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
 
           <div class="download-actions">
             <a class="btn btn-primary btn-lg"
-               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+               href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk"
                download="crimson-browser-arm64-debug.apk">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -893,7 +895,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
             </a>
 
             <div class="download-links">
-              <a href="https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.0" target="_blank" rel="noopener noreferrer" class="text-link">Release notes</a>
+              <a href="https://github.com/nandandas2407-web/crimson-browser/releases/tag/v1.0.1" target="_blank" rel="noopener noreferrer" class="text-link">Release notes</a>
               <span aria-hidden="true">·</span>
               <a href="https://github.com/nandandas2407-web/crimson-browser" target="_blank" rel="noopener noreferrer" class="text-link">Star on GitHub</a>
               <span aria-hidden="true">·</span>
@@ -903,7 +905,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
 
           <div class="sha-bar">
             <span class="sha-label">SHA-256</span>
-            <code class="sha-value" id="apk-sha256">5f00fb041c63dec83ecb6cbdb5b1878fb38e571af7e5894b5ad1f6390bd74502</code>
+            <code class="sha-value" id="apk-sha256">eb13f5ea92ee0b0c9a06dbce790ecde5ca5a6d650192dfc2aa1418bd45bcbd77</code>
             <button type="button" class="sha-copy" id="copy-sha-btn">Copy checksum</button>
           </div>
 
@@ -969,7 +971,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
         <div class="reviews-grid" id="reviews-feed" aria-live="polite">
           <div class="review-empty">
             <p>
-              <strong>Be among the first to review v1.0.0.</strong>
+              <strong>Be among the first to review v1.0.1.</strong>
               Share your device model, Android version, and honest thoughts—approved public reviews
               submitted with the GitHub review form appear right here automatically.
             </p>
@@ -1029,7 +1031,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
             <summary>Which Android devices are supported?</summary>
             <div class="details-body">
               <p>
-                The v1.0.0 APK runs on Android 9.0 and newer (API 28–35) across 64-bit
+                The v1.0.1 APK runs on Android 9.0 and newer (API 28–35) across 64-bit
                 <code>arm64-v8a</code> phones, tablets, and foldables. Tablet layouts activate
                 automatically on <code>sw600dp+</code> displays with a horizontal tab strip and split panel.
               </p>
@@ -1088,7 +1090,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
             <summary>Why does the filename say “debug”?</summary>
             <div class="details-body">
               <p>
-                GitHub Actions signs the installable v1.0.0 build with Android's automated debug
+                GitHub Actions signs the installable v1.0.1 build with Android's automated debug
                 key so anyone can download and test it immediately on arm64-v8a hardware. You can
                 also inspect the workflow or compile an unsigned release build straight from source.
               </p>
@@ -1126,7 +1128,7 @@ curl -X POST http://127.0.0.1:9222/mcp \
       <div class="footer-col">
         <h3>Product</h3>
         <ul>
-          <li><a href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">Download v1.0.0 APK</a></li>
+          <li><a href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk" download="crimson-browser-arm64-debug.apk">Download v1.0.1 APK</a></li>
           <li><a href="#film">Launch Film</a></li>
           <li><a href="#engines">Dual-Engine Switch</a></li>
           <li><a href="#screens">Screenshots</a></li>
@@ -1168,12 +1170,12 @@ curl -X POST http://127.0.0.1:9222/mcp \
       <img src="assets/logo.svg" alt="" width="24" height="24">
       <div>
         <strong>Crimson Browser</strong>
-        <span>v1.0.0 · 25 MB APK</span>
+        <span>v1.0.1 · 25 MB APK</span>
       </div>
     </div>
     <div class="sticky-cta-actions">
       <a class="btn btn-primary btn-sm"
-         href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk"
+         href="https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk"
          download="crimson-browser-arm64-debug.apk">Download</a>
       <button type="button" class="sticky-dismiss" id="sticky-dismiss" aria-label="Dismiss download bar">×</button>
     </div>

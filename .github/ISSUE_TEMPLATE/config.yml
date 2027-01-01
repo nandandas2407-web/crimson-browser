@@ -3,6 +3,6 @@ contact_links:
   - name: "Official Website & 55s Launch Film"
     url: https://crimson-browser.netlify.app/
     about: Watch the demo video, browse screenshots, and download the latest APK.
-  - name: "Download v1.0.0 APK (arm64-v8a)"
-    url: https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.0/crimson-browser-arm64-debug.apk
+  - name: "Download v1.0.1 APK (arm64-v8a)"
+    url: https://github.com/nandandas2407-web/crimson-browser/releases/download/v1.0.1/crimson-browser-arm64-debug.apk
     about: Direct download of the latest signed arm64-v8a Android APK.

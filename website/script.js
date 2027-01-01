@@ -370,7 +370,7 @@
   "use strict";
 
   const RELEASES_API =
-    "https://api.github.com/repos/nandandas2407-web/crimson-browser/releases/tags/v1.0.0";
+    "https://api.github.com/repos/nandandas2407-web/crimson-browser/releases/tags/v1.0.1";
   const REVIEWS_API =
     "https://api.github.com/repos/nandandas2407-web/crimson-browser/issues?labels=review&state=all&per_page=6";
 
